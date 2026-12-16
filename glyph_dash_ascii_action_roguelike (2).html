@@ -1,0 +1,2627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>GLYPH // DASH — ASCII Action Roguelike</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #07090d;
+            color: #e2e8f0;
+            font-family: 'JetBrains Mono', monospace;
+            overflow: hidden;
+            height: 100dvh;
+            width: 100vw;
+            display: flex;
+            flex-direction: column;
+        }
+        .crt-scanlines {
+            background: linear-gradient(
+                rgba(18, 16, 16, 0) 50%, 
+                rgba(0, 0, 0, 0.26) 50%
+            ), linear-gradient(
+                90deg,
+                rgba(255, 0, 0, 0.025),
+                rgba(0, 255, 0, 0.015),
+                rgba(0, 0, 255, 0.025)
+            );
+            background-size: 100% 3px, 6px 100%;
+            pointer-events: none;
+        }
+        .terminal-border {
+            border: 1px solid #1e293b;
+            box-shadow: 0 0 24px rgba(0, 0, 0, 0.85), inset 0 0 12px rgba(15, 23, 42, 0.6);
+        }
+        .btn-glyph {
+            background: #0f172a;
+            border: 1px solid #334155;
+            color: #e2e8f0;
+            transition: all 0.12s ease;
+            cursor: pointer;
+        }
+        .btn-glyph:hover:not(:disabled) {
+            background: #1e293b;
+            border-color: #38bdf8;
+            color: #38bdf8;
+            transform: translateY(-1px);
+            box-shadow: 0 4px 12px rgba(56, 189, 248, 0.2);
+        }
+        .btn-glyph:active:not(:disabled) {
+            transform: translateY(1px);
+        }
+        .btn-glyph:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        .weapon-card {
+            background: #0c121e;
+            border: 1px solid #263348;
+            transition: all 0.14s ease;
+            cursor: pointer;
+        }
+        .weapon-card:hover {
+            border-color: #38bdf8;
+            background: #111b2d;
+        }
+        .weapon-card.selected {
+            border-color: #22d3ee;
+            background: rgba(34, 211, 238, 0.1);
+            box-shadow: 0 0 16px rgba(34, 211, 238, 0.25);
+        }
+        .weapon-card.sec-selected {
+            border-color: #a855f7;
+            background: rgba(168, 85, 247, 0.12);
+            box-shadow: 0 0 16px rgba(168, 85, 247, 0.25);
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #090d14;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 3px;
+        }
+        @keyframes pulseGlow {
+            0%, 100% { text-shadow: 0 0 8px rgba(56, 189, 248, 0.7); }
+            50% { text-shadow: 0 0 18px rgba(56, 189, 248, 1); }
+        }
+        .glow-cyan {
+            animation: pulseGlow 2.4s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="relative">
+    <!-- Subtle CRT Scanline Overlay -->
+    <div class="crt-scanlines fixed inset-0 z-40"></div>
+
+    <!-- Top HUD Header -->
+    <header class="w-full bg-[#0b0f17] border-b border-slate-800 px-3 py-2 flex flex-wrap items-center justify-between gap-2 z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <span class="text-cyan-400 font-extrabold tracking-wider text-sm sm:text-base glow-cyan">[GLYPH//DASH]</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+                FLOOR <strong id="hud-floor" class="text-cyan-300">1</strong>
+            </span>
+            <button id="btn-intel" class="btn-glyph text-xs px-2 py-0.5 rounded border-indigo-500/50 text-indigo-300" title="View Floor Enemy Intel [I]">
+                [i] INTEL
+            </button>
+        </div>
+
+        <!-- Core Player Stats -->
+        <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-xs sm:text-sm">
+            <div class="flex items-center gap-1.5 bg-slate-900/90 px-2.5 py-1 rounded border border-slate-800" title="Integrity (HP)">
+                <span class="text-rose-400 font-bold">@ HP:</span>
+                <span id="hud-hp" class="font-bold text-rose-300">24/24</span>
+            </div>
+
+            <div class="flex items-center gap-1.5 bg-slate-900/90 px-2.5 py-1 rounded border border-slate-800" title="Collected Currency ($)">
+                <span class="text-amber-400 font-bold">$:</span>
+                <span id="hud-gold" class="font-bold text-amber-300">0</span>
+            </div>
+
+            <div class="flex items-center gap-1.5 bg-slate-900/90 px-2.5 py-1 rounded border border-slate-800" title="Dash Charge [SPACE]">
+                <span class="text-sky-400 font-bold">&gt;&gt; DASH:</span>
+                <span id="hud-dash" class="font-bold text-sky-300">[1/1]</span>
+            </div>
+
+            <div class="flex items-center gap-1.5 bg-slate-900/90 px-2.5 py-1 rounded border border-slate-800" title="Primary Weapon [F / Click]">
+                <span id="hud-weapon-glyph" class="text-fuchsia-400 font-bold">[===]:</span>
+                <span id="hud-weapon" class="font-bold text-emerald-400">READY</span>
+            </div>
+
+            <div class="flex items-center gap-1.5 bg-slate-900/90 px-2.5 py-1 rounded border border-slate-800" title="Secondary Weapon [E / Right-Click]">
+                <span id="hud-sec-glyph" class="text-purple-400 font-bold">[&gt;&lt;]:</span>
+                <span id="hud-sec" class="font-bold text-emerald-400">READY</span>
+            </div>
+
+            <div class="hidden md:flex items-center gap-1.5 bg-slate-900/90 px-2.5 py-1 rounded border border-slate-800" title="Damage Multiplier">
+                <span class="text-orange-400 font-bold">DMG:</span>
+                <span id="hud-dmg" class="font-bold text-orange-300">100%</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Arena Container -->
+    <main class="relative flex-1 w-full overflow-hidden flex items-center justify-center bg-[#06080c] p-1 sm:p-2">
+        <div id="canvas-wrapper" class="relative w-full h-full max-w-6xl terminal-border rounded-lg overflow-hidden bg-[#080b10]">
+            <canvas id="gameCanvas"></canvas>
+
+            <!-- Persistent Stage Boss Healthbar (Top Center of Arena until defeated) -->
+            <div id="boss-hud" class="hidden absolute top-2.5 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-lg bg-[#0d0814]/95 border border-rose-500/80 rounded-lg px-3 py-2 shadow-2xl">
+                <div class="flex items-center justify-between text-xs mb-1">
+                    <span id="boss-hud-name" class="font-extrabold text-rose-400 tracking-wider">[B] SystemExit(1) // STAGE BOSS</span>
+                    <span id="boss-hud-hp" class="font-bold text-rose-200">150 / 150</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-950 rounded overflow-hidden border border-rose-900/70">
+                    <div id="boss-hud-bar" class="h-full bg-gradient-to-r from-rose-600 via-red-500 to-amber-400 transition-all duration-100" style="width: 100%;"></div>
+                </div>
+            </div>
+
+            <!-- Floor Enemy Scanner Banner -->
+            <div id="floor-banner" class="hidden absolute top-16 left-1/2 -translate-x-1/2 z-20 w-[92%] max-w-xl bg-[#0b1120]/95 border border-cyan-500/60 rounded-lg p-3 shadow-2xl backdrop-blur-sm">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-1.5 mb-2">
+                    <span id="banner-title" class="text-xs sm:text-sm font-bold text-cyan-300 tracking-wider">[!] FLOOR 1 RUNTIME SCAN</span>
+                    <button id="banner-close" class="text-xs text-slate-400 hover:text-white px-1.5 py-0.5 rounded bg-slate-800">[X]</button>
+                </div>
+                <div id="banner-list" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs"></div>
+            </div>
+
+            <!-- Pre-Game Loadout & Weapon Selection Screen -->
+            <div id="start-overlay" class="absolute inset-0 z-30 bg-[#07090d]/95 flex flex-col items-center justify-center p-3 sm:p-5 overflow-y-auto">
+                <div class="max-w-3xl w-full bg-[#0d131f] border border-slate-700 rounded-xl p-4 sm:p-6 shadow-2xl my-auto">
+                    <div class="text-center mb-3">
+                        <div class="text-cyan-400 font-extrabold text-xl sm:text-2xl tracking-widest mb-1 glow-cyan">
+                            &gt;_ GLYPH // DASH
+                        </div>
+                        <p class="text-slate-400 text-xs">
+                            Pure keyboard-symbol real-time action roguelike. Select your Primary &amp; Secondary loadout.
+                        </p>
+                    </div>
+
+                    <!-- Primary Weapon Selection -->
+                    <div class="mb-3">
+                        <div class="text-xs font-bold text-cyan-300 tracking-wider mb-1.5">[1] SELECT PRIMARY WEAPON [F / LEFT-CLICK]:</div>
+                        <div id="weapon-select-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"></div>
+                    </div>
+
+                    <!-- Secondary Weapon Selection -->
+                    <div class="mb-3">
+                        <div class="text-xs font-bold text-purple-300 tracking-wider mb-1.5">[2] SELECT SECONDARY WEAPON [E / RIGHT-CLICK]:</div>
+                        <div id="secondary-select-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"></div>
+                    </div>
+
+                    <!-- Compact Symbol & Controls Legend -->
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-950/90 p-2.5 rounded-lg border border-slate-800 mb-3">
+                        <div><span class="text-cyan-400 font-bold">@</span> : You (WASD/Arrows)</div>
+                        <div><span class="text-sky-400 font-bold">SPACE</span> : Invincible Dash</div>
+                        <div><span class="text-amber-400 font-bold">$</span> : Currency (Shop)</div>
+                        <div><span class="text-emerald-400 font-bold">&gt;</span> : Next Floor Exit</div>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-2.5">
+                        <button id="btn-start-game" class="btn-glyph flex-1 py-3 rounded-lg font-extrabold text-sm sm:text-base tracking-wider border-cyan-500 text-cyan-300">
+                            [&gt;_] INITIALIZE FLOOR 1
+                        </button>
+                        <button id="btn-time-machine" class="hidden btn-glyph sm:w-auto px-4 py-3 rounded-lg font-extrabold text-xs sm:text-sm tracking-wider border-amber-500/80 text-amber-300">
+                            [&lt;&lt;] TIME MACHINE
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Enemy Intel Modal -->
+            <div id="intel-modal" class="hidden absolute inset-0 z-30 bg-[#07090d]/90 flex items-center justify-center p-3 sm:p-6">
+                <div class="max-w-2xl w-full bg-[#0d131f] border border-indigo-500/60 rounded-xl p-4 sm:p-5 shadow-2xl max-h-[88%] flex flex-col">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3">
+                        <div>
+                            <h2 class="text-indigo-300 font-extrabold text-sm sm:text-base tracking-wider">[i] PYTHON RUNTIME BESTIARY &amp; FLOOR INTEL</h2>
+                            <p class="text-[11px] text-slate-400">Enemies scale +10% stronger per floor. Bosses spawn every 5 floors (+50% power).</p>
+                        </div>
+                        <button id="btn-close-intel" class="btn-glyph px-3 py-1 rounded text-xs font-bold border-slate-600">[ESC / X]</button>
+                    </div>
+                    <div id="intel-modal-body" class="overflow-y-auto space-y-2 pr-1 text-xs flex-1"></div>
+                </div>
+            </div>
+
+            <!-- End of Floor Upgrade Shop Modal -->
+            <div id="shop-modal" class="hidden absolute inset-0 z-30 bg-[#07090d]/92 flex items-center justify-center p-3 sm:p-6">
+                <div class="max-w-2xl w-full bg-[#0d131f] border border-amber-500/50 rounded-xl p-4 sm:p-6 shadow-2xl max-h-[92%] flex flex-col">
+                    <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+                        <div>
+                            <h2 id="shop-title" class="text-amber-400 font-extrabold text-base sm:text-lg tracking-wider">
+                                [&gt;] FLOOR CLEARED // UPGRADE TERMINAL
+                            </h2>
+                            <p id="shop-subtitle" class="text-xs text-slate-400 mt-0.5">Costs scale steeply each stage. Overclock boosts ALL damage.</p>
+                        </div>
+                        <div class="bg-slate-950 border border-amber-500/40 px-3 py-1.5 rounded-lg text-right">
+                            <div class="text-[10px] text-slate-400">AVAILABLE</div>
+                            <div class="text-amber-400 font-extrabold text-sm sm:text-base">$ <span id="shop-gold">0</span></div>
+                        </div>
+                    </div>
+
+                    <div id="shop-items" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 overflow-y-auto pr-1 mb-4 flex-1"></div>
+
+                    <button id="btn-next-floor" class="btn-glyph w-full py-2.5 rounded-lg font-bold text-sm border-emerald-500/70 text-emerald-300">
+                        [&gt;&gt;] DESCEND TO NEXT FLOOR
+                    </button>
+                </div>
+            </div>
+
+            <!-- Game Over Modal -->
+            <div id="gameover-modal" class="hidden absolute inset-0 z-30 bg-[#07090d]/95 flex items-center justify-center p-4">
+                <div class="max-w-md w-full bg-[#0d131f] border border-rose-500/60 rounded-xl p-6 text-center shadow-2xl">
+                    <div class="text-rose-500 font-extrabold text-2xl tracking-widest mb-1">[TRACEBACK: KILLED]</div>
+                    <p class="text-xs text-slate-400 mb-4">Your runtime process `@` encountered a fatal exception.</p>
+                    <div class="bg-slate-950 border border-slate-800 rounded-lg p-3 mb-5 text-xs space-y-1.5 text-left">
+                        <div class="flex justify-between"><span class="text-slate-400">Floor Reached:</span> <span id="go-floor" class="text-cyan-400 font-bold">1</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">Best Floor Record:</span> <span id="go-best" class="text-amber-300 font-bold">1</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">Loadout:</span> <span id="go-weapon" class="text-fuchsia-300 font-bold">[===]</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">Hostiles Terminated:</span> <span id="go-kills" class="text-rose-300 font-bold">0</span></div>
+                        <div class="flex justify-between"><span class="text-slate-400">Total `$` Collected:</span> <span id="go-gold" class="text-amber-400 font-bold">0</span></div>
+                    </div>
+                    <button id="btn-restart" class="btn-glyph w-full py-3 rounded-lg font-extrabold text-sm border-cyan-500 text-cyan-300">
+                        [R] REBOOT &amp; CHOOSE LOADOUT
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Bottom Action Bar & Mobile Controls -->
+    <footer class="w-full bg-[#0b0f17] border-t border-slate-800 px-3 py-2 z-20 shrink-0">
+        <div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+            <div id="status-log" class="text-xs text-slate-300 truncate max-w-full sm:max-w-md text-center sm:text-left">
+                <span class="text-cyan-400 font-bold">&gt;</span> Choose Primary &amp; Secondary weapons to start.
+            </div>
+
+            <!-- Touch & Quick Action Controls -->
+            <div class="flex items-center gap-1.5 flex-wrap justify-center">
+                <div class="grid grid-cols-3 gap-1 sm:hidden mr-1">
+                    <div></div>
+                    <button id="btn-m-up" class="btn-glyph px-3 py-2 rounded text-xs font-bold">W</button>
+                    <div></div>
+                    <button id="btn-m-left" class="btn-glyph px-3 py-2 rounded text-xs font-bold">A</button>
+                    <button id="btn-m-down" class="btn-glyph px-3 py-2 rounded text-xs font-bold">S</button>
+                    <button id="btn-m-right" class="btn-glyph px-3 py-2 rounded text-xs font-bold">D</button>
+                </div>
+
+                <button id="btn-dash" class="btn-glyph px-3 py-2 rounded-lg text-xs font-bold border-sky-500/60 text-sky-300">
+                    [SPACE] DASH
+                </button>
+                <button id="btn-fire" class="btn-glyph px-3 py-2 rounded-lg text-xs font-bold border-fuchsia-500/60 text-fuchsia-300">
+                    [F] FIRE
+                </button>
+                <button id="btn-sec" class="btn-glyph px-3 py-2 rounded-lg text-xs font-bold border-purple-500/60 text-purple-300">
+                    [E] SECONDARY
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+    (() => {
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // ==========================================
+        // 1. PRIMARY & SECONDARY WEAPON CATALOGS
+        // ==========================================
+        const WEAPON_CATALOG = {
+            hyperlazer: {
+                id: 'hyperlazer',
+                glyph: '[===]',
+                name: 'Hyperlazer Gun',
+                color: '#f472b6',
+                dmg: 12,
+                cd: 6.0,
+                statLine: '12 DMG | 2t Beam | 6.0s CD',
+                desc: 'Pierces # walls in a straight line (2-tile radius). Hit targets explode in 1 tile for 25% DMG.'
+            },
+            timebomb: {
+                id: 'timebomb',
+                glyph: '[(*)]',
+                name: 'Timebomb',
+                color: '#fb923c',
+                dmg: 8,
+                cd: 4.5,
+                fuse: 3.0,
+                radius: 6.0,
+                statLine: '8 DMG | 3s Fuse | 6.0t Blast',
+                desc: 'Deploys a ticking bomb at @ that detonates after 3.0s in a massive 6.0-tile radius.'
+            },
+            lazersword: {
+                id: 'lazersword',
+                glyph: '[/]',
+                name: 'Lazer Sword',
+                color: '#22d3ee',
+                dmg: 2,
+                cd: 0.1,
+                reach: 1.45,
+                statLine: '2 DMG | Parry | 0.1s CD',
+                desc: 'Hyper-fast energy blade that slashes 1 square in front of @ with knockback and parries bullets.'
+            },
+            greedygun: {
+                id: 'greedygun',
+                glyph: '[$=>]',
+                name: 'Greedy Gun',
+                color: '#fbbf24',
+                dmg: 1,
+                cd: 0.01,
+                baseAmmo: 200,
+                maxAmmo: 200,
+                statLine: '1 DMG | 0.01s Auto | 200 Ammo',
+                desc: 'Hold [F] or Left-Click to rapid-fire currency rounds. Collecting "$" restores +4 ammo (200 cap).'
+            }
+        };
+
+        const SECONDARY_CATALOG = {
+            quickmelee: {
+                id: 'quickmelee',
+                glyph: '[><]',
+                name: 'Quick Melee',
+                color: '#c084fc',
+                cd: 4.0,
+                radius: 2.0,
+                statLine: 'AoE Execute (2t) | Parry | 4.0s CD',
+                desc: 'Unleashes a 2.0-tile AoE shockwave: executes all normal enemies, deals 15 AoE DMG + knockback to Bosses, and parries bullets.'
+            },
+            pewpew: {
+                id: 'pewpew',
+                glyph: '[·-]',
+                name: 'Pew Pew',
+                color: '#38bdf8',
+                dmg: 2,
+                fireCd: 0.05,
+                reloadCd: 4.0,
+                baseAmmo: 10,
+                maxCap: 30,
+                statLine: '2 DMG | 0.05s Auto | 10 Ammo',
+                desc: 'Hold [E] or Right-Click to auto-fire rapid bolts. +1 max ammo per stage (up to 30), 4.0s reload.'
+            },
+            backspace: {
+                id: 'backspace',
+                glyph: '[<-]',
+                name: 'Backspace',
+                color: '#f97316',
+                cd: 6.0,
+                burnDps: 3,
+                burnDuration: 4.0,
+                statLine: 'Pierce All | 3/s Burn (4s) | 6.0s CD',
+                desc: 'Fires a large, slow-moving [<-] wave that pierces everything, inflicting non-stacking 3/s burn DMG for 4s.'
+            },
+            necro: {
+                id: 'necro',
+                glyph: '[+T]',
+                name: 'Necro',
+                color: '#10b981',
+                cd: 15.0,
+                statLine: 'Summon Allied T (150%) | 15.0s CD',
+                desc: 'Raises an allied [T] TypeError construct with 150% of base TypeError stats to fight for @.'
+            }
+        };
+
+        // ==========================================
+        // 2. PYTHON RUNTIME ENEMY CATALOG
+        // ==========================================
+        const ENEMY_CATALOG = {
+            SYNTAX_ERR: {
+                type: 'SYNTAX_ERR',
+                glyph: 's',
+                name: 'SyntaxError',
+                color: '#f87171',
+                minFloor: 1,
+                weight: 45,
+                baseHp: 3,
+                baseDmg: 1,
+                speed: 3.1,
+                gold: 2,
+                desc: 'Agile parser bug that rushes straight toward @.'
+            },
+            INDENT_ERR: {
+                type: 'INDENT_ERR',
+                glyph: 'i',
+                name: 'IndentationError',
+                color: '#fb923c',
+                minFloor: 1,
+                weight: 30,
+                baseHp: 4,
+                baseDmg: 1,
+                speed: 2.7,
+                gold: 3,
+                desc: 'Weaves unpredictably in misaligned zig-zag vectors.'
+            },
+            LAMBDA_NODE: {
+                type: 'LAMBDA_NODE',
+                glyph: 'λ',
+                name: 'LambdaNode',
+                color: '#e879f9',
+                minFloor: 2,
+                weight: 26,
+                baseHp: 2,
+                baseDmg: 1,
+                speed: 1.6,
+                gold: 4,
+                desc: 'Anonymous function turret firing "-" projectiles at range.'
+            },
+            TYPE_ERR: {
+                type: 'TYPE_ERR',
+                glyph: 'T',
+                name: 'TypeError',
+                color: '#facc15',
+                minFloor: 3,
+                weight: 24,
+                baseHp: 10,
+                baseDmg: 3,
+                speed: 1.85,
+                gold: 6,
+                desc: 'Heavy runtime exception with high HP and punishing hits.'
+            },
+            GC_COLLECTOR: {
+                type: 'GC_COLLECTOR',
+                glyph: '&',
+                name: 'gc.Collector',
+                color: '#c084fc',
+                minFloor: 4,
+                weight: 20,
+                baseHp: 6,
+                baseDmg: 2,
+                speed: 1.5,
+                gold: 6,
+                desc: 'Emits a strong memory-compaction gravity well pulling @ inward.'
+            },
+            ASYNC_DAEMON: {
+                type: 'ASYNC_DAEMON',
+                glyph: '~',
+                name: 'AsyncAwaitDaemon',
+                color: '#818cf8',
+                minFloor: 5,
+                weight: 20,
+                baseHp: 3,
+                baseDmg: 3,
+                speed: 2.45,
+                gold: 7,
+                desc: 'Non-blocking coroutine phantom that phases straight through # walls.'
+            },
+            RECURSION_ERR: {
+                type: 'RECURSION_ERR',
+                glyph: '@',
+                name: 'RecursionError',
+                color: '#f43f5e',
+                minFloor: 6,
+                weight: 18,
+                baseHp: 12,
+                baseDmg: 5,
+                speed: 2.3,
+                gold: 7,
+                desc: 'Mimics @; splits into two "r" StackFrame clones on death.'
+            },
+            STACK_FRAME: {
+                type: 'STACK_FRAME',
+                glyph: 'r',
+                name: 'StackFrame',
+                color: '#fda4af',
+                minFloor: 99,
+                weight: 0,
+                baseHp: 4,
+                baseDmg: 3,
+                speed: 3.4,
+                gold: 2,
+                desc: 'Spawned child frame from RecursionError.'
+            },
+            ZERO_DIV: {
+                type: 'ZERO_DIV',
+                glyph: '0',
+                name: 'ZeroDivisionError',
+                color: '#2dd4bf',
+                minFloor: 7,
+                weight: 18,
+                baseHp: 2,
+                baseDmg: 15,
+                speed: 4.5,
+                gold: 7,
+                desc: 'Undefined arithmetic anomaly that charges at extreme velocity.'
+            },
+            GIL_LOCK: {
+                type: 'GIL_LOCK',
+                glyph: '#',
+                name: 'GlobalInterpreterLock',
+                color: '#38bdf8',
+                minFloor: 9,
+                weight: 16,
+                baseHp: 4,
+                baseDmg: 1,
+                speed: 1.35,
+                gold: 10,
+                desc: 'Thread-blocking juggernaut firing 8-way "#" shockwave rings.'
+            },
+            SEG_FAULT: {
+                type: 'SEG_FAULT',
+                glyph: '!',
+                name: 'ctypes.SegFault',
+                color: '#fb7185',
+                minFloor: 11,
+                weight: 15,
+                baseHp: 6,
+                baseDmg: 3,
+                speed: 2.6,
+                gold: 11,
+                desc: 'Corrupts memory pointers to blink-teleport closer to @.'
+            },
+            BOSS_SYS_EXIT: {
+                type: 'BOSS_SYS_EXIT',
+                glyph: 'B',
+                name: 'SystemExit(1)',
+                color: '#ef4444',
+                minFloor: 5,
+                weight: 0,
+                baseHp: 50,
+                baseDmg: 3,
+                speed: 2.15,
+                gold: 28,
+                desc: 'STAGE BOSS (Every 5th floor): +50% stronger. Must be terminated to unlock >.'
+            }
+        };
+
+        // ==========================================
+        // 3. GAME STATE & PERSISTENT BEST STAGE
+        // ==========================================
+        const COLS = 99;
+        const ROWS = 63;
+        const BEST_STAGE_KEY = 'glyph_dash_best_stage_v1';
+
+        let bestStageBeaten = Math.max(1, parseInt(localStorage.getItem(BEST_STAGE_KEY) || '1', 10));
+
+        const state = {
+            mode: 'START', // START, PLAYING, SHOP, GAMEOVER
+            floor: 1,
+            kills: 0,
+            totalGoldEarned: 0,
+            selectedWeapon: 'hyperlazer',
+            selectedSecondary: 'quickmelee',
+            map: [],
+            rooms: [],
+            exit: { x: 0, y: 0 },
+            goldItems: [],
+            healthItems: [],
+            enemies: [],
+            allies: [],
+            projectiles: [],
+            beams: [],
+            bombs: [],
+            slashes: [],
+            particles: [],
+            floatingTexts: [],
+            dashTrails: [],
+            camera: { x: 0, y: 0 },
+            shakeTime: 0,
+            shakeMag: 0,
+            keys: {},
+            mouse: { x: 0, y: 0, worldX: 0, worldY: 0, primDown: false, secDown: false },
+            player: null
+        };
+
+        function createInitialPlayer() {
+            const w = WEAPON_CATALOG[state.selectedWeapon];
+            const sec = SECONDARY_CATALOG[state.selectedSecondary];
+            return {
+                x: 10,
+                y: 10,
+                hp: 24,
+                maxHp: 24,
+                speed: 7.4,
+                gold: 0,
+                facingX: 1,
+                facingY: 0,
+                invulnTimer: 0,
+                // Permanent Damage Multiplier + Temporary Overriding Machine Level
+                baseDmgMult: 1.0,
+                overrideLevel: 0,
+                dmgUpgradesThisFloor: 0,
+                hpUpgradesThisFloor: 0,
+                // Dash (1 charge, 2.5s base CD, invincible while dashing)
+                dashCharges: 1,
+                maxDashCharges: 1,
+                dashCooldown: 2.5,
+                dashRechargeTimer: 0,
+                dashUpgradesTotal: 0,
+                dashRange: 4.5,
+                dashDmg: 6,
+                isDashing: false,
+                dashTimer: 0,
+                dashDuration: 0.14,
+                dashVx: 0,
+                dashVy: 0,
+                dashHitIds: new Set(),
+                // Primary Weapon
+                weaponId: w.id,
+                weaponCd: w.cd,
+                weaponTimer: 0,
+                weaponAmmo: w.baseAmmo || 0,
+                weaponMaxAmmo: w.maxAmmo || 0,
+                cdUpgradesThisFloor: 0,
+                cdUpgradesTotal: 0,
+                // Secondary Weapon
+                secId: sec.id,
+                secTimer: 0,
+                secAmmo: sec.baseAmmo || 0,
+                secMaxAmmo: sec.baseAmmo || 0,
+                secReloading: false,
+                secReloadTimer: 0,
+                magnetRadius: 1.35,
+                magnetUpgradesTotal: 0
+            };
+        }
+
+        function getPlayerDmgMult(p = state.player) {
+            if (!p) return 1.0;
+            return +(p.baseDmgMult * (1 + p.overrideLevel * 0.05)).toFixed(4);
+        }
+
+        // ==========================================
+        // 4. PRE-GAME LOADOUT UI & TIME MACHINE
+        // ==========================================
+        function updateTimeMachineButton() {
+            const btn = document.getElementById('btn-time-machine');
+            if (bestStageBeaten > 1) {
+                const startGold = Math.floor(Math.pow(bestStageBeaten + 10, 1.5));
+                btn.classList.remove('hidden');
+                btn.innerHTML = `[&lt;&lt;] TIME MACHINE: FLOOR ${bestStageBeaten} (+$${startGold})`;
+            } else {
+                btn.classList.add('hidden');
+            }
+        }
+
+        function renderWeaponSelection() {
+            const grid = document.getElementById('weapon-select-grid');
+            grid.innerHTML = '';
+            Object.values(WEAPON_CATALOG).forEach(w => {
+                const isSelected = state.selectedWeapon === w.id;
+                const card = document.createElement('div');
+                card.className = `weapon-card rounded-lg p-2.5 flex flex-col justify-between ${isSelected ? 'selected' : ''}`;
+                card.innerHTML = `
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-extrabold text-sm" style="color:${w.color}">${w.glyph} ${w.name}</span>
+                            ${isSelected ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/50">EQUIPPED</span>' : ''}
+                        </div>
+                        <div class="text-[11px] font-bold text-slate-200 mb-1">${w.statLine}</div>
+                        <p class="text-[10px] text-slate-400 leading-relaxed">${w.desc}</p>
+                    </div>
+                `;
+                card.onclick = () => {
+                    state.selectedWeapon = w.id;
+                    renderWeaponSelection();
+                };
+                grid.appendChild(card);
+            });
+
+            const secGrid = document.getElementById('secondary-select-grid');
+            secGrid.innerHTML = '';
+            Object.values(SECONDARY_CATALOG).forEach(s => {
+                const isSelected = state.selectedSecondary === s.id;
+                const card = document.createElement('div');
+                card.className = `weapon-card rounded-lg p-2.5 flex flex-col justify-between ${isSelected ? 'sec-selected' : ''}`;
+                card.innerHTML = `
+                    <div>
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-extrabold text-sm" style="color:${s.color}">${s.glyph} ${s.name}</span>
+                            ${isSelected ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/50">EQUIPPED</span>' : ''}
+                        </div>
+                        <div class="text-[11px] font-bold text-slate-200 mb-1">${s.statLine}</div>
+                        <p class="text-[10px] text-slate-400 leading-relaxed">${s.desc}</p>
+                    </div>
+                `;
+                card.onclick = () => {
+                    state.selectedSecondary = s.id;
+                    renderWeaponSelection();
+                };
+                secGrid.appendChild(card);
+            });
+
+            updateTimeMachineButton();
+        }
+
+        // ==========================================
+        // 5. PROCEDURAL 3X DUNGEON GENERATION
+        // ==========================================
+        function generateFloor(floorNum) {
+            state.floor = floorNum;
+            state.enemies = [];
+            state.allies = [];
+            state.projectiles = [];
+            state.beams = [];
+            state.bombs = [];
+            state.slashes = [];
+            state.goldItems = [];
+            state.healthItems = [];
+            state.particles = [];
+            state.floatingTexts = [];
+            state.dashTrails = [];
+
+            if (floorNum > bestStageBeaten) {
+                bestStageBeaten = floorNum;
+                localStorage.setItem(BEST_STAGE_KEY, String(bestStageBeaten));
+            }
+
+            const p = state.player;
+            p.cdUpgradesThisFloor = 0;
+            p.dmgUpgradesThisFloor = 0;
+            p.hpUpgradesThisFloor = 0;
+            // Reset Overriding Machine temporary level on each new stage
+            p.overrideLevel = 0;
+
+            if (p.secId === 'pewpew') {
+                const sec = SECONDARY_CATALOG.pewpew;
+                p.secMaxAmmo = Math.min(sec.maxCap, sec.baseAmmo + (floorNum - 1));
+                p.secAmmo = p.secMaxAmmo;
+                p.secReloading = false;
+                p.secReloadTimer = 0;
+            }
+
+            state.map = Array.from({ length: ROWS }, () => Array(COLS).fill('#'));
+            state.rooms = [];
+
+            const targetRooms = Math.min(18, 7 + Math.floor(floorNum * 1.1));
+            for (let i = 0; i < 160 && state.rooms.length < targetRooms; i++) {
+                const w = randInt(12, 20);
+                const h = randInt(9, 14);
+                const x = randInt(2, COLS - w - 3);
+                const y = randInt(2, ROWS - h - 3);
+
+                const newRoom = {
+                    x, y, w, h,
+                    cx: Math.floor(x + w / 2),
+                    cy: Math.floor(y + h / 2)
+                };
+
+                const overlaps = state.rooms.some(r =>
+                    x - 2 < r.x + r.w &&
+                    x + w + 2 > r.x &&
+                    y - 2 < r.y + r.h &&
+                    y + h + 2 > r.y
+                );
+
+                if (!overlaps) {
+                    carveRoom(newRoom);
+                    if (state.rooms.length > 0) {
+                        const prev = state.rooms[state.rooms.length - 1];
+                        carveWideCorridor(prev.cx, prev.cy, newRoom.cx, newRoom.cy);
+                    }
+                    state.rooms.push(newRoom);
+                }
+            }
+
+            const startRoom = state.rooms[0];
+            p.x = startRoom.cx + 0.5;
+            p.y = startRoom.cy + 0.5;
+            p.isDashing = false;
+            p.dashHitIds.clear();
+            state.camera.x = p.x;
+            state.camera.y = p.y;
+
+            const endRoom = state.rooms[state.rooms.length - 1];
+            state.exit = { x: endRoom.cx, y: endRoom.cy };
+            state.map[endRoom.cy][endRoom.cx] = '>';
+
+            // Hazard spikes '^'
+            for (let rIdx = 1; rIdx < state.rooms.length; rIdx++) {
+                const rm = state.rooms[rIdx];
+                const spikeCount = randInt(2, 4 + Math.floor(floorNum / 2));
+                for (let s = 0; s < spikeCount; s++) {
+                    const sx = randInt(rm.x + 1, rm.x + rm.w - 2);
+                    const sy = randInt(rm.y + 1, rm.y + rm.h - 2);
+                    if (state.map[sy][sx] === '.' && Math.hypot(sx - state.exit.x, sy - state.exit.y) > 2.5) {
+                        state.map[sy][sx] = '^';
+                    }
+                }
+            }
+
+            // Currency '$' & Health '+'
+            for (let rIdx = 0; rIdx < state.rooms.length; rIdx++) {
+                const rm = state.rooms[rIdx];
+                const goldCount = randInt(2, 4 + Math.floor(floorNum / 3));
+                for (let g = 0; g < goldCount; g++) {
+                    const gx = randInt(rm.x + 1, rm.x + rm.w - 2) + 0.5;
+                    const gy = randInt(rm.y + 1, rm.y + rm.h - 2) + 0.5;
+                    if (Math.hypot(gx - p.x, gy - p.y) > 2.0) {
+                        state.goldItems.push({
+                            x: gx,
+                            y: gy,
+                            amount: randInt(1, 2) + Math.floor(floorNum / 3),
+                            bob: Math.random() * Math.PI * 2
+                        });
+                    }
+                }
+
+                if (rIdx > 0 && Math.random() < 0.35) {
+                    const hx = randInt(rm.x + 1, rm.x + rm.w - 2) + 0.5;
+                    const hy = randInt(rm.y + 1, rm.y + rm.h - 2) + 0.5;
+                    state.healthItems.push({ x: hx, y: hy, heal: 5 });
+                }
+            }
+
+            // Spawn Python Runtime Hostiles (+10% stronger each stage)
+            const eligibleTypes = Object.values(ENEMY_CATALOG).filter(
+                e => e.weight > 0 && floorNum >= e.minFloor
+            );
+
+            for (let rIdx = 1; rIdx < state.rooms.length; rIdx++) {
+                const rm = state.rooms[rIdx];
+                const enemyCount = randInt(3, 5 + Math.floor(floorNum * 0.45));
+                for (let e = 0; e < enemyCount; e++) {
+                    const ex = randInt(rm.x + 1, rm.x + rm.w - 2) + 0.5;
+                    const ey = randInt(rm.y + 1, rm.y + rm.h - 2) + 0.5;
+                    if (Math.hypot(ex - p.x, ey - p.y) < 5.0) continue;
+                    const chosenDef = pickWeightedEnemy(eligibleTypes, floorNum);
+                    spawnEnemy(chosenDef.type, ex, ey, floorNum);
+                }
+            }
+
+            // Stage Boss every 5th floor (+50% stronger, persistent healthbar, locks exit)
+            if (floorNum % 5 === 0) {
+                spawnEnemy('BOSS_SYS_EXIT', endRoom.cx + 0.5, endRoom.cy + 0.5, floorNum);
+            }
+
+            updateHUD();
+            updateBossHUD();
+            notifyFloorEnemies();
+        }
+
+        function carveRoom(room) {
+            for (let y = room.y; y < room.y + room.h; y++) {
+                for (let x = room.x; x < room.x + room.w; x++) {
+                    state.map[y][x] = '.';
+                }
+            }
+        }
+
+        function carveWideCorridor(x1, y1, x2, y2) {
+            let cx = x1;
+            let cy = y1;
+            const carveBrush = (bx, by) => {
+                for (let dy = -1; dy <= 1; dy++) {
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const nx = bx + dx;
+                        const ny = by + dy;
+                        if (nx > 1 && nx < COLS - 2 && ny > 1 && ny < ROWS - 2) {
+                            state.map[ny][nx] = '.';
+                        }
+                    }
+                }
+            };
+            while (cx !== x2) {
+                carveBrush(cx, cy);
+                cx += cx < x2 ? 1 : -1;
+            }
+            while (cy !== y2) {
+                carveBrush(cx, cy);
+                cy += cy < y2 ? 1 : -1;
+            }
+            carveBrush(cx, cy);
+        }
+
+        function pickWeightedEnemy(list, floorNum) {
+            const weighted = list.map(def => {
+                const floorBonus = def.minFloor > 1 ? Math.min(22, (floorNum - def.minFloor + 1) * 3) : 0;
+                return { def, w: def.weight + floorBonus };
+            });
+            const total = weighted.reduce((acc, item) => acc + item.w, 0);
+            let roll = Math.random() * total;
+            for (const item of weighted) {
+                roll -= item.w;
+                if (roll <= 0) return item.def;
+            }
+            return weighted[0].def;
+        }
+
+        function spawnEnemy(typeKey, x, y, floorNum) {
+            const def = ENEMY_CATALOG[typeKey];
+            const isBoss = typeKey === 'BOSS_SYS_EXIT';
+            // 10% stronger per stage; Bosses are 50% stronger on top
+            const stageScale = Math.pow(1.10, floorNum - 1);
+            const bossMult = isBoss ? 1.5 : 1.0;
+
+            const maxHp = Math.round(def.baseHp * stageScale * bossMult);
+            const dmg = Math.max(1, Math.round(def.baseDmg * stageScale * bossMult));
+
+            state.enemies.push({
+                id: Math.random().toString(36).slice(2),
+                type: def.type,
+                glyph: def.glyph,
+                name: def.name,
+                color: def.color,
+                isBoss,
+                x,
+                y,
+                hp: maxHp,
+                maxHp,
+                dmg,
+                speed: def.speed * (1 + Math.min(0.28, (floorNum - 1) * 0.015)),
+                gold: def.gold + Math.floor(floorNum / 3),
+                aiTimer: Math.random() * 1.4,
+                strafeDir: Math.random() < 0.5 ? 1 : -1,
+                hitFlash: 0,
+                burnTimer: 0,
+                burnTickTimer: 0,
+                burnDps: 0
+            });
+        }
+
+        function getActiveBoss() {
+            return state.enemies.find(e => e.isBoss);
+        }
+
+        function updateBossHUD() {
+            const boss = getActiveBoss();
+            const hud = document.getElementById('boss-hud');
+            if (!boss) {
+                hud.classList.add('hidden');
+                return;
+            }
+            hud.classList.remove('hidden');
+            document.getElementById('boss-hud-name').textContent = `[B] ${boss.name} // FLOOR ${state.floor} BOSS`;
+            document.getElementById('boss-hud-hp').textContent = `${Math.max(0, Math.ceil(boss.hp))} / ${boss.maxHp}`;
+            const pct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
+            document.getElementById('boss-hud-bar').style.width = `${pct}%`;
+        }
+
+        // ==========================================
+        // 6. FLOOR INTEL SCANNER & BESTIARY MODAL
+        // ==========================================
+        function notifyFloorEnemies() {
+            const counts = {};
+            state.enemies.forEach(e => {
+                if (!counts[e.type]) counts[e.type] = { def: ENEMY_CATALOG[e.type], count: 0, hp: e.maxHp, dmg: e.dmg };
+                counts[e.type].count++;
+            });
+
+            const banner = document.getElementById('floor-banner');
+            const title = document.getElementById('banner-title');
+            const list = document.getElementById('banner-list');
+
+            const bossPresent = !!getActiveBoss();
+            title.textContent = bossPresent
+                ? `[!] FLOOR ${state.floor} // BOSS LOCK ACTIVE (${state.enemies.length} HOSTILES)`
+                : `[!] FLOOR ${state.floor} // ${state.enemies.length} HOSTILES DETECTED`;
+            list.innerHTML = '';
+
+            Object.values(counts).forEach(entry => {
+                const row = document.createElement('div');
+                row.className = 'bg-slate-950/90 border border-slate-800 rounded px-2 py-1 flex items-center justify-between gap-2';
+                row.innerHTML = `
+                    <div class="truncate">
+                        <span class="font-extrabold text-sm mr-1" style="color:${entry.def.color}">[${entry.def.glyph}]</span>
+                        <span class="text-slate-200 font-bold">${entry.def.name}</span>
+                        <span class="text-slate-400">x${entry.count}</span>
+                    </div>
+                    <span class="text-[10px] text-slate-400 shrink-0">${entry.hp}HP/${entry.dmg}ATK</span>
+                `;
+                list.appendChild(row);
+            });
+
+            banner.classList.remove('hidden');
+            setLog(`Floor ${state.floor}: ${state.enemies.length} hostiles detected.${bossPresent ? ' Defeat [B] to unlock >!' : ''}`);
+        }
+
+        function toggleIntelModal(forceShow) {
+            const modal = document.getElementById('intel-modal');
+            const shouldShow = typeof forceShow === 'boolean' ? forceShow : modal.classList.contains('hidden');
+            if (!shouldShow) {
+                modal.classList.add('hidden');
+                return;
+            }
+
+            const body = document.getElementById('intel-modal-body');
+            body.innerHTML = '';
+            const activeCounts = {};
+            state.enemies.forEach(e => {
+                activeCounts[e.type] = (activeCounts[e.type] || 0) + 1;
+            });
+
+            Object.values(ENEMY_CATALOG).forEach(def => {
+                if (def.type === 'STACK_FRAME') return;
+                const countHere = activeCounts[def.type] || 0;
+                const unlocked = state.floor >= def.minFloor || countHere > 0;
+                const card = document.createElement('div');
+                card.className = `p-2.5 rounded-lg border ${countHere > 0 ? 'bg-slate-900 border-cyan-500/50' : 'bg-slate-950/80 border-slate-800'} flex items-start justify-between gap-3`;
+                card.innerHTML = `
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-extrabold text-base" style="color:${def.color}">[${def.glyph}]</span>
+                            <span class="font-bold text-slate-100">${def.name}</span>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">Floor ${def.minFloor}+</span>
+                            ${countHere > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-bold">ON FLOOR: ${countHere}</span>` : ''}
+                        </div>
+                        <p class="text-slate-400 mt-1">${unlocked ? def.desc : 'Encounter deeper in the runtime stack to decrypt telemetry.'}</p>
+                    </div>
+                    <div class="text-right text-[11px] shrink-0 text-slate-300">
+                        <div>Base HP: <strong class="text-rose-300">${def.baseHp}</strong></div>
+                        <div>Base ATK: <strong class="text-amber-300">${def.baseDmg}</strong></div>
+                    </div>
+                `;
+                body.appendChild(card);
+            });
+
+            modal.classList.remove('hidden');
+        }
+
+        // ==========================================
+        // 7. INPUT HANDLING (SMOOTH KEYBOARD + MOUSE)
+        // ==========================================
+        window.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            state.keys[key] = true;
+
+            if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
+                e.preventDefault();
+            }
+
+            if (key === 'escape') {
+                document.getElementById('intel-modal').classList.add('hidden');
+                document.getElementById('floor-banner').classList.add('hidden');
+                return;
+            }
+
+            if (state.mode === 'PLAYING') {
+                if (key === ' ') triggerDash();
+                if (key === 'f') usePrimaryWeapon();
+                if (key === 'e') useSecondaryWeapon();
+                if (key === 'i') toggleIntelModal();
+            } else if (state.mode === 'GAMEOVER' && key === 'r') {
+                returnToLoadout();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            state.keys[e.key.toLowerCase()] = false;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            state.mouse.x = e.clientX - rect.left;
+            state.mouse.y = e.clientY - rect.top;
+            updateAimFromMouse();
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (state.mode !== 'PLAYING') return;
+            const rect = canvas.getBoundingClientRect();
+            state.mouse.x = e.clientX - rect.left;
+            state.mouse.y = e.clientY - rect.top;
+            updateAimFromMouse();
+
+            if (e.button === 2) {
+                state.mouse.secDown = true;
+                useSecondaryWeapon();
+            } else if (e.button === 0) {
+                state.mouse.primDown = true;
+                usePrimaryWeapon();
+            }
+        });
+
+        window.addEventListener('mouseup', (e) => {
+            if (e.button === 2) state.mouse.secDown = false;
+            if (e.button === 0) state.mouse.primDown = false;
+        });
+
+        canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+        function updateAimFromMouse() {
+            if (!state.player || state.mode !== 'PLAYING') return;
+            const rect = canvas.getBoundingClientRect();
+            const tileSize = getTileSize();
+            const centerX = rect.width / 2;
+            const centerY = rect.height / 2;
+            const worldX = state.camera.x + (state.mouse.x - centerX) / tileSize;
+            const worldY = state.camera.y + (state.mouse.y - centerY) / tileSize;
+            const dx = worldX - state.player.x;
+            const dy = worldY - state.player.y;
+            const len = Math.hypot(dx, dy);
+            if (len > 0.05) {
+                state.player.facingX = dx / len;
+                state.player.facingY = dy / len;
+            }
+        }
+
+        // ==========================================
+        // 8. DASH, PRIMARY & SECONDARY WEAPON LOGIC
+        // ==========================================
+        function triggerDash() {
+            const p = state.player;
+            if (!p || p.isDashing || p.dashCharges <= 0) return;
+
+            let dx = 0, dy = 0;
+            if (state.keys['w'] || state.keys['arrowup']) dy -= 1;
+            if (state.keys['s'] || state.keys['arrowdown']) dy += 1;
+            if (state.keys['a'] || state.keys['arrowleft']) dx -= 1;
+            if (state.keys['d'] || state.keys['arrowright']) dx += 1;
+
+            if (dx === 0 && dy === 0) {
+                dx = p.facingX;
+                dy = p.facingY;
+            }
+            const len = Math.hypot(dx, dy) || 1;
+            dx /= len;
+            dy /= len;
+
+            p.dashCharges--;
+            p.isDashing = true;
+            p.dashTimer = p.dashDuration;
+            const dashSpeed = p.dashRange / p.dashDuration;
+            p.dashVx = dx * dashSpeed;
+            p.dashVy = dy * dashSpeed;
+            p.dashHitIds.clear();
+
+            triggerShake(0.12, 5);
+            spawnParticles(p.x, p.y, '#38bdf8', 10, '~');
+            updateHUD();
+        }
+
+        function usePrimaryWeapon() {
+            const p = state.player;
+            if (!p || p.weaponTimer > 0) return;
+
+            const w = WEAPON_CATALOG[p.weaponId];
+            const finalDmg = Math.max(1, Math.round(w.dmg * getPlayerDmgMult(p) * 10) / 10);
+
+            if (p.weaponId === 'greedygun') {
+                if (p.weaponAmmo <= 0) return;
+                p.weaponAmmo--;
+                p.weaponTimer = p.weaponCd;
+                fireGreedyGun(finalDmg);
+                updateHUD();
+                return;
+            }
+
+            p.weaponTimer = p.weaponCd;
+
+            if (p.weaponId === 'hyperlazer') {
+                fireHyperlazer(finalDmg);
+            } else if (p.weaponId === 'timebomb') {
+                plantTimebomb(finalDmg, w.fuse, w.radius);
+            } else if (p.weaponId === 'lazersword') {
+                swingLazerSword(finalDmg, w.reach);
+            }
+            updateHUD();
+        }
+
+        function fireGreedyGun(dmg) {
+            const p = state.player;
+            const spread = (Math.random() - 0.5) * 0.08;
+            const baseAng = Math.atan2(p.facingY, p.facingX) + spread;
+            state.projectiles.push({
+                x: p.x + p.facingX * 0.5,
+                y: p.y + p.facingY * 0.5,
+                vx: Math.cos(baseAng) * 24,
+                vy: Math.sin(baseAng) * 24,
+                dmg,
+                glyph: '$',
+                color: '#fbbf24',
+                life: 1.5,
+                fromPlayer: true
+            });
+        }
+
+        function fireHyperlazer(dmg) {
+            const p = state.player;
+            const maxLen = 65;
+            const endX = p.x + p.facingX * maxLen;
+            const endY = p.y + p.facingY * maxLen;
+
+            state.beams.push({
+                x1: p.x,
+                y1: p.y,
+                x2: endX,
+                y2: endY,
+                timer: 0.28,
+                maxTimer: 0.28
+            });
+
+            triggerShake(0.18, 7);
+            const allEnemiesSnapshot = [...state.enemies];
+            const hitTargets = [];
+
+            allEnemiesSnapshot.forEach(enemy => {
+                const distToBeam = pointToSegmentDistance(enemy.x, enemy.y, p.x, p.y, endX, endY);
+                if (distToBeam <= 2.0) {
+                    hitTargets.push(enemy);
+                }
+            });
+
+            const splashDmg = Math.max(1, Math.round(dmg * 0.25 * 10) / 10);
+            hitTargets.forEach(target => {
+                damageEnemy(target, dmg, '#f472b6');
+                spawnParticles(target.x, target.y, '#f472b6', 8, '*');
+                // Visual 1.5-tile AoE shockwave ring on each beam impact
+                state.slashes.push({
+                    x: target.x,
+                    y: target.y,
+                    fx: 1,
+                    fy: 0,
+                    radius: 1.5,
+                    timer: 0.22,
+                    maxTimer: 0.22,
+                    isRing: true,
+                    color: '#f472b6'
+                });
+                // AoE shockwave explosion (1.5-tile radius) for 25% DMG
+                [...state.enemies].forEach(other => {
+                    if (other !== target && Math.hypot(other.x - target.x, other.y - target.y) <= 1.5) {
+                        damageEnemy(other, splashDmg, '#f9a8d4');
+                    }
+                });
+            });
+        }
+
+        function plantTimebomb(dmg, fuse, radius) {
+            const p = state.player;
+            state.bombs.push({
+                x: p.x,
+                y: p.y,
+                dmg,
+                timer: fuse,
+                radius
+            });
+            addFloatingText(p.x, p.y - 0.5, '[(*)] ARMED', '#fb923c');
+        }
+
+        function detonateBomb(bomb) {
+            triggerShake(0.28, 10);
+            spawnParticles(bomb.x, bomb.y, '#fb923c', 18, '*');
+            state.slashes.push({
+                x: bomb.x,
+                y: bomb.y,
+                fx: 1,
+                fy: 0,
+                radius: bomb.radius,
+                timer: 0.26,
+                maxTimer: 0.26,
+                isRing: true,
+                color: '#fb923c'
+            });
+
+            [...state.enemies].forEach(enemy => {
+                if (Math.hypot(enemy.x - bomb.x, enemy.y - bomb.y) <= bomb.radius) {
+                    damageEnemy(enemy, bomb.dmg, '#fb923c');
+                }
+            });
+        }
+
+        function swingLazerSword(dmg, reach) {
+            const p = state.player;
+            const slashX = p.x + p.facingX * 0.9;
+            const slashY = p.y + p.facingY * 0.9;
+
+            state.slashes.push({
+                x: slashX,
+                y: slashY,
+                fx: p.facingX,
+                fy: p.facingY,
+                radius: reach,
+                timer: 0.14,
+                maxTimer: 0.14,
+                isRing: false,
+                color: '#22d3ee'
+            });
+
+            // Parry enemy bullets back like Quick Melee
+            let parried = 0;
+            state.projectiles.forEach(proj => {
+                if (!proj.fromPlayer && (
+                    Math.hypot(proj.x - slashX, proj.y - slashY) <= reach + 0.3 ||
+                    Math.hypot(proj.x - p.x, proj.y - p.y) <= 1.2
+                )) {
+                    proj.fromPlayer = true;
+                    proj.glyph = '!';
+                    proj.color = '#22d3ee';
+                    proj.vx = p.facingX * 20;
+                    proj.vy = p.facingY * 20;
+                    proj.dmg = Math.max(1, Math.round(proj.dmg * 3 * getPlayerDmgMult(p)));
+                    proj.life = 2.5;
+                    parried++;
+                }
+            });
+            if (parried > 0) {
+                addFloatingText(p.x, p.y - 0.8, `PARRY x${parried}!`, '#22d3ee');
+            }
+
+            [...state.enemies].forEach(enemy => {
+                if (Math.hypot(enemy.x - slashX, enemy.y - slashY) <= reach) {
+                    damageEnemy(enemy, dmg, '#22d3ee');
+                    const kbX = enemy.x + p.facingX * 0.45;
+                    const kbY = enemy.y + p.facingY * 0.45;
+                    if (canMoveTo(kbX, kbY, false)) {
+                        enemy.x = kbX;
+                        enemy.y = kbY;
+                    }
+                }
+            });
+        }
+
+        function useSecondaryWeapon() {
+            const p = state.player;
+            if (!p) return;
+
+            if (p.secId === 'quickmelee') {
+                if (p.secTimer > 0) return;
+                const sec = SECONDARY_CATALOG.quickmelee;
+                p.secTimer = sec.cd;
+
+                state.slashes.push({
+                    x: p.x,
+                    y: p.y,
+                    fx: p.facingX,
+                    fy: p.facingY,
+                    radius: sec.radius,
+                    timer: 0.22,
+                    maxTimer: 0.22,
+                    isRing: true,
+                    color: '#c084fc'
+                });
+
+                // Parry enemy bullets in 1.2-tile radius
+                let parried = 0;
+                state.projectiles.forEach(proj => {
+                    if (!proj.fromPlayer && Math.hypot(proj.x - p.x, proj.y - p.y) <= sec.radius + 0.35) {
+                        proj.fromPlayer = true;
+                        proj.glyph = '!';
+                        proj.color = '#c084fc';
+                        proj.vx = p.facingX * 20;
+                        proj.vy = p.facingY * 20;
+                        proj.dmg = Math.round(proj.dmg * 3 * getPlayerDmgMult(p));
+                        proj.life = 2.5;
+                        parried++;
+                    }
+                });
+                if (parried > 0) {
+                    addFloatingText(p.x, p.y - 0.8, `PARRY x${parried}!`, '#e879f9');
+                }
+
+                // AoE Execute normal enemies in 1.2t; deal 15 * dmgMult AoE DMG + heavy knockback to Boss
+                // AoE Execute normal enemies in 2.0t; deal 15 * dmgMult AoE DMG + heavy knockback to Boss
+                const bossCleaveDmg = Math.max(1, Math.round(15 * getPlayerDmgMult(p) * 10) / 10);
+                let executed = 0;
+                const targetsInAoe = state.enemies.filter(e => Math.hypot(e.x - p.x, e.y - p.y) <= sec.radius);
+                targetsInAoe.forEach(enemy => {
+                    const d = Math.hypot(enemy.x - p.x, enemy.y - p.y);
+                    if (enemy.isBoss) {
+                        damageEnemy(enemy, bossCleaveDmg, '#c084fc');
+                        const dx = (enemy.x - p.x) / (d || 1);
+                        const dy = (enemy.y - p.y) / (d || 1);
+                        const kbX = enemy.x + dx * 2.2;
+                        const kbY = enemy.y + dy * 2.2;
+                        if (canMoveTo(kbX, kbY, false)) {
+                            enemy.x = kbX;
+                            enemy.y = kbY;
+                        }
+                        addFloatingText(enemy.x, enemy.y - 0.7, 'KNOCKBACK!', '#c084fc');
+                    } else {
+                        damageEnemy(enemy, enemy.hp + 9999, '#c084fc');
+                        executed++;
+                    }
+                });
+                if (executed > 0) setLog(`[><] Quick Melee AoE executed ${executed} hostile(s)!`);
+            } else if (p.secId === 'pewpew') {
+                if (p.secReloading || p.secTimer > 0) return;
+                const sec = SECONDARY_CATALOG.pewpew;
+                if (p.secAmmo <= 0) {
+                    p.secReloading = true;
+                    p.secReloadTimer = sec.reloadCd;
+                    updateHUD();
+                    return;
+                }
+
+                p.secAmmo--;
+                p.secTimer = sec.fireCd;
+                const boltDmg = Math.max(1, Math.round(sec.dmg * getPlayerDmgMult(p) * 10) / 10);
+
+                state.projectiles.push({
+                    x: p.x + p.facingX * 0.5,
+                    y: p.y + p.facingY * 0.5,
+                    vx: p.facingX * 22,
+                    vy: p.facingY * 22,
+                    dmg: boltDmg,
+                    glyph: '·',
+                    color: '#38bdf8',
+                    life: 1.6,
+                    fromPlayer: true
+                });
+
+                if (p.secAmmo <= 0) {
+                    p.secReloading = true;
+                    p.secReloadTimer = sec.reloadCd;
+                }
+            } else if (p.secId === 'backspace') {
+                if (p.secTimer > 0) return;
+                const sec = SECONDARY_CATALOG.backspace;
+                p.secTimer = sec.cd;
+                const burnDps = Math.max(1, Math.round(sec.burnDps * getPlayerDmgMult(p) * 10) / 10);
+
+                state.projectiles.push({
+                    x: p.x + p.facingX * 0.7,
+                    y: p.y + p.facingY * 0.7,
+                    vx: p.facingX * 4.8,
+                    vy: p.facingY * 4.8,
+                    dmg: burnDps,
+                    burnDuration: sec.burnDuration,
+                    glyph: '[<-]',
+                    color: '#f97316',
+                    life: 5.5,
+                    fromPlayer: true,
+                    pierceAll: true,
+                    hitIds: new Set()
+                });
+                addFloatingText(p.x, p.y - 0.6, '[<-] DELETE', '#f97316');
+            } else if (p.secId === 'necro') {
+                if (p.secTimer > 0) return;
+                const sec = SECONDARY_CATALOG.necro;
+                p.secTimer = sec.cd;
+
+                const tDef = ENEMY_CATALOG.TYPE_ERR;
+                const allyHp = Math.round(tDef.baseHp * 1.5);
+                const allyDmg = Math.max(1, Math.round(tDef.baseDmg * 1.5 * getPlayerDmgMult(p) * 10) / 10);
+
+                let sx = p.x + p.facingX * 1.1;
+                let sy = p.y + p.facingY * 1.1;
+                if (!canMoveTo(sx, sy, false)) {
+                    sx = p.x;
+                    sy = p.y;
+                }
+
+                state.allies.push({
+                    id: Math.random().toString(36).slice(2),
+                    glyph: 'T',
+                    name: 'Allied TypeError',
+                    color: '#34d399',
+                    x: sx,
+                    y: sy,
+                    hp: allyHp,
+                    maxHp: allyHp,
+                    dmg: allyDmg,
+                    speed: tDef.speed * 1.25,
+                    attackCd: 0
+                });
+
+                spawnParticles(sx, sy, '#10b981', 12, '+');
+                addFloatingText(sx, sy - 0.6, 'SUMMONED [T]', '#34d399');
+                setLog(`[+T] Necro raised an allied TypeError (${allyHp} HP / ${allyDmg} ATK)!`);
+            }
+            updateHUD();
+        }
+
+        // ==========================================
+        // 9. REAL-TIME UPDATE LOOP
+        // ==========================================
+        function update(dt) {
+            if (state.mode !== 'PLAYING') return;
+            const p = state.player;
+            if (!p) return;
+
+            if (state.shakeTime > 0) state.shakeTime = Math.max(0, state.shakeTime - dt);
+            if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+            if (p.weaponTimer > 0) p.weaponTimer = Math.max(0, p.weaponTimer - dt);
+            if (p.secTimer > 0) p.secTimer = Math.max(0, p.secTimer - dt);
+
+            // Secondary reload timer (Pew Pew)
+            if (p.secReloading) {
+                p.secReloadTimer -= dt;
+                if (p.secReloadTimer <= 0) {
+                    p.secReloading = false;
+                    p.secReloadTimer = 0;
+                    p.secAmmo = p.secMaxAmmo;
+                    addFloatingText(p.x, p.y - 0.6, '[·-] RELOADED', '#38bdf8');
+                }
+            }
+
+            // Hold-to-auto-fire for Greedy Gun (Primary) and Pew Pew (Secondary)
+            if (p.weaponId === 'greedygun' && (state.keys['f'] || state.mouse.primDown)) {
+                usePrimaryWeapon();
+            }
+            if (p.secId === 'pewpew' && (state.keys['e'] || state.mouse.secDown)) {
+                useSecondaryWeapon();
+            }
+
+            // Dash Recharge (Base 2.5s)
+            if (p.dashCharges < p.maxDashCharges) {
+                p.dashRechargeTimer += dt;
+                if (p.dashRechargeTimer >= p.dashCooldown) {
+                    p.dashRechargeTimer = 0;
+                    p.dashCharges++;
+                }
+            }
+
+            // Player Movement or Invincible Dash
+            if (p.isDashing) {
+                p.dashTimer -= dt;
+                const nextX = p.x + p.dashVx * dt;
+                const nextY = p.y + p.dashVy * dt;
+
+                if (canMoveTo(nextX, p.y, true)) p.x = nextX;
+                if (canMoveTo(p.x, nextY, true)) p.y = nextY;
+
+                state.dashTrails.push({ x: p.x, y: p.y, timer: 0.24, maxTimer: 0.24 });
+
+                // Dash slice damage (scaled by unified getPlayerDmgMult)
+                const dashSliceDmg = Math.max(1, Math.round(p.dashDmg * getPlayerDmgMult(p) * 10) / 10);
+                state.enemies.forEach(enemy => {
+                    if (!p.dashHitIds.has(enemy.id) && Math.hypot(enemy.x - p.x, enemy.y - p.y) < 1.1) {
+                        p.dashHitIds.add(enemy.id);
+                        damageEnemy(enemy, dashSliceDmg, '#38bdf8');
+                    }
+                });
+
+                if (p.dashTimer <= 0) {
+                    p.isDashing = false;
+                }
+            } else {
+                let mx = 0, my = 0;
+                if (state.keys['w'] || state.keys['arrowup']) my -= 1;
+                if (state.keys['s'] || state.keys['arrowdown']) my += 1;
+                if (state.keys['a'] || state.keys['arrowleft']) mx -= 1;
+                if (state.keys['d'] || state.keys['arrowright']) mx += 1;
+
+                if (mx !== 0 || my !== 0) {
+                    const len = Math.hypot(mx, my);
+                    mx /= len;
+                    my /= len;
+
+                    const moveX = p.x + mx * p.speed * dt;
+                    const moveY = p.y + my * p.speed * dt;
+
+                    if (canMoveTo(moveX, p.y, false)) p.x = moveX;
+                    if (canMoveTo(p.x, moveY, false)) p.y = moveY;
+                }
+            }
+
+            // Smooth camera follow centered on @
+            state.camera.x += (p.x - state.camera.x) * Math.min(1, dt * 12);
+            state.camera.y += (p.y - state.camera.y) * Math.min(1, dt * 12);
+
+            // Tile Hazards ('^' spikes) & Exit ('>')
+            const tileX = Math.floor(p.x);
+            const tileY = Math.floor(p.y);
+            const currentTile = state.map[tileY]?.[tileX];
+
+            if (!p.isDashing && currentTile === '^' && p.invulnTimer <= 0) {
+                hurtPlayer(2, 'Impaled on ^ spike trap!');
+            }
+
+            if (currentTile === '>') {
+                if (getActiveBoss()) {
+                    if (Math.random() < dt * 2.5) {
+                        addFloatingText(p.x, p.y - 0.7, 'EXIT LOCKED: KILL [B]!', '#ef4444');
+                    }
+                } else {
+                    openUpgradeShop();
+                    return;
+                }
+            }
+
+            // Collect '$' Currency
+            for (let i = state.goldItems.length - 1; i >= 0; i--) {
+                const g = state.goldItems[i];
+                g.bob += dt * 4;
+                const d = Math.hypot(g.x - p.x, g.y - p.y);
+                if (d < p.magnetRadius + 1.4 && d > 0.25) {
+                    g.x += ((p.x - g.x) / d) * 8.5 * dt;
+                    g.y += ((p.y - g.y) / d) * 8.5 * dt;
+                }
+                if (d < 0.7) {
+                    p.gold += g.amount;
+                    state.totalGoldEarned += g.amount;
+                    if (p.weaponId === 'greedygun') {
+                        const prevAmmo = p.weaponAmmo;
+                        p.weaponAmmo = Math.min(p.weaponMaxAmmo, p.weaponAmmo + 4);
+                        const gained = p.weaponAmmo - prevAmmo;
+                        addFloatingText(g.x, g.y, gained > 0 ? `+$${g.amount} (+${gained} AMMO)` : `+$${g.amount}`, '#fbbf24');
+                    } else {
+                        addFloatingText(g.x, g.y, `+$${g.amount}`, '#fbbf24');
+                    }
+                    state.goldItems.splice(i, 1);
+                }
+            }
+
+            // Collect '+' Health Nodes
+            for (let i = state.healthItems.length - 1; i >= 0; i--) {
+                const h = state.healthItems[i];
+                if (Math.hypot(h.x - p.x, h.y - p.y) < 0.75) {
+                    const healed = Math.min(p.maxHp - p.hp, h.heal);
+                    if (healed > 0) {
+                        p.hp += healed;
+                        addFloatingText(h.x, h.y, `+${healed} HP`, '#34d399');
+                        state.healthItems.splice(i, 1);
+                    }
+                }
+            }
+
+            // Timebombs countdown
+            for (let i = state.bombs.length - 1; i >= 0; i--) {
+                const b = state.bombs[i];
+                b.timer -= dt;
+                if (b.timer <= 0) {
+                    detonateBomb(b);
+                    state.bombs.splice(i, 1);
+                }
+            }
+
+            // Update Enemies
+            updateEnemies(dt);
+
+            // Update Allied Summons (Necro)
+            updateAllies(dt);
+
+            // Update Projectiles
+            for (let i = state.projectiles.length - 1; i >= 0; i--) {
+                const proj = state.projectiles[i];
+                proj.x += proj.vx * dt;
+                proj.y += proj.vy * dt;
+                proj.life -= dt;
+
+                if (proj.life <= 0 || (!proj.pierceAll && isWallAt(proj.x, proj.y))) {
+                    state.projectiles.splice(i, 1);
+                    continue;
+                }
+
+                if (proj.fromPlayer) {
+                    if (proj.pierceAll) {
+                        for (const enemy of state.enemies) {
+                            if (Math.hypot(enemy.x - proj.x, enemy.y - proj.y) < 1.35) {
+                                if (!proj.hitIds.has(enemy.id)) {
+                                    proj.hitIds.add(enemy.id);
+                                    addFloatingText(enemy.x, enemy.y - 0.55, 'IGNITED!', '#f97316');
+                                }
+                                // Refresh non-stacking burn (3/s for 4s)
+                                enemy.burnTimer = proj.burnDuration;
+                                enemy.burnDps = Math.max(enemy.burnDps || 0, proj.dmg);
+                            }
+                        }
+                    } else {
+                        let hit = false;
+                        for (const enemy of state.enemies) {
+                            if (Math.hypot(enemy.x - proj.x, enemy.y - proj.y) < 0.7) {
+                                damageEnemy(enemy, proj.dmg, proj.color);
+                                hit = true;
+                                break;
+                            }
+                        }
+                        if (hit) state.projectiles.splice(i, 1);
+                    }
+                } else if (!p.isDashing && Math.hypot(p.x - proj.x, p.y - proj.y) < 0.58) {
+                    hurtPlayer(proj.dmg, 'Hit by runtime projectile!');
+                    state.projectiles.splice(i, 1);
+                }
+            }
+
+            // Visual FX decay
+            state.beams.forEach(b => b.timer -= dt);
+            state.beams = state.beams.filter(b => b.timer > 0);
+
+            state.slashes.forEach(s => s.timer -= dt);
+            state.slashes = state.slashes.filter(s => s.timer > 0);
+
+            state.dashTrails.forEach(t => t.timer -= dt);
+            state.dashTrails = state.dashTrails.filter(t => t.timer > 0);
+
+            state.particles.forEach(pt => {
+                pt.x += pt.vx * dt;
+                pt.y += pt.vy * dt;
+                pt.timer -= dt;
+            });
+            state.particles = state.particles.filter(pt => pt.timer > 0);
+
+            state.floatingTexts.forEach(ft => {
+                ft.y -= 1.3 * dt;
+                ft.timer -= dt;
+            });
+            state.floatingTexts = state.floatingTexts.filter(ft => ft.timer > 0);
+
+            updateHUD();
+        }
+
+        function updateEnemies(dt) {
+            const p = state.player;
+            for (let i = state.enemies.length - 1; i >= 0; i--) {
+                const e = state.enemies[i];
+                if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
+                e.aiTimer += dt;
+
+                // Non-stacking Backspace fire burn ticks (3/s for 4s)
+                if (e.burnTimer > 0) {
+                    e.burnTimer -= dt;
+                    e.burnTickTimer += dt;
+                    if (e.burnTickTimer >= 1.0) {
+                        e.burnTickTimer -= 1.0;
+                        damageEnemy(e, e.burnDps, '#f97316');
+                        if (e.hp <= 0) continue;
+                    }
+                    if (e.burnTimer <= 0) {
+                        e.burnTimer = 0;
+                        e.burnTickTimer = 0;
+                        e.burnDps = 0;
+                    }
+                }
+
+                // Target nearest allied 'T' if closer than player, otherwise target player '@'
+                let targetX = p.x;
+                let targetY = p.y;
+                let targetAlly = null;
+                let bestDist = Math.hypot(p.x - e.x, p.y - e.y);
+
+                for (const ally of state.allies) {
+                    const ad = Math.hypot(ally.x - e.x, ally.y - e.y);
+                    if (ad < bestDist) {
+                        bestDist = ad;
+                        targetX = ally.x;
+                        targetY = ally.y;
+                        targetAlly = ally;
+                    }
+                }
+
+                const dx = targetX - e.x;
+                const dy = targetY - e.y;
+                const dist = Math.hypot(dx, dy) || 0.001;
+                const nx = dx / dist;
+                const ny = dy / dist;
+
+                if (dist > 26 && !e.isBoss && !targetAlly) continue;
+
+                let vx = 0, vy = 0;
+
+                if (e.type === 'SYNTAX_ERR' || e.type === 'TYPE_ERR' || e.type === 'STACK_FRAME') {
+                    vx = nx * e.speed;
+                    vy = ny * e.speed;
+                } else if (e.type === 'INDENT_ERR') {
+                    const perpX = -ny * e.strafeDir;
+                    const perpY = nx * e.strafeDir;
+                    const wave = Math.sin(e.aiTimer * 5.0) * 0.85;
+                    vx = (nx + perpX * wave) * e.speed;
+                    vy = (ny + perpY * wave) * e.speed;
+                } else if (e.type === 'LAMBDA_NODE') {
+                    if (dist > 8.5) {
+                        vx = nx * e.speed;
+                        vy = ny * e.speed;
+                    } else if (dist < 5.5) {
+                        vx = -nx * e.speed * 0.8;
+                        vy = -ny * e.speed * 0.8;
+                    }
+                    if (e.aiTimer >= 2.2) {
+                        e.aiTimer = 0;
+                        state.projectiles.push({
+                            x: e.x, y: e.y,
+                            vx: nx * 9.5, vy: ny * 9.5,
+                            dmg: e.dmg, glyph: '-', color: e.color,
+                            life: 2.5, fromPlayer: false
+                        });
+                    }
+                } else if (e.type === 'GC_COLLECTOR') {
+                    vx = nx * e.speed;
+                    vy = ny * e.speed;
+                    // Pull @ inward (4.4 pull force within 9.5 tiles)
+                    if (!p.isDashing) {
+                        const pdx = e.x - p.x;
+                        const pdy = e.y - p.y;
+                        const pdist = Math.hypot(pdx, pdy) || 0.001;
+                        if (pdist < 9.5 && pdist > 1.0) {
+                            const pullX = p.x + (pdx / pdist) * 4.4 * dt;
+                            const pullY = p.y + (pdy / pdist) * 4.4 * dt;
+                            if (canMoveTo(pullX, p.y, false)) p.x = pullX;
+                            if (canMoveTo(p.x, pullY, false)) p.y = pullY;
+                        }
+                    }
+                } else if (e.type === 'ASYNC_DAEMON') {
+                    e.x += nx * e.speed * dt;
+                    e.y += ny * e.speed * dt;
+                } else if (e.type === 'RECURSION_ERR') {
+                    vx = nx * e.speed;
+                    vy = ny * e.speed;
+                } else if (e.type === 'ZERO_DIV') {
+                    vx = nx * e.speed;
+                    vy = ny * e.speed;
+                } else if (e.type === 'GIL_LOCK') {
+                    vx = nx * e.speed;
+                    vy = ny * e.speed;
+                    if (e.aiTimer >= 3.2) {
+                        e.aiTimer = 0;
+                        for (let k = 0; k < 8; k++) {
+                            const ang = (Math.PI * 2 * k) / 8;
+                            state.projectiles.push({
+                                x: e.x, y: e.y,
+                                vx: Math.cos(ang) * 7.2, vy: Math.sin(ang) * 7.2,
+                                dmg: e.dmg, glyph: '#', color: e.color,
+                                life: 2.6, fromPlayer: false
+                            });
+                        }
+                    }
+                } else if (e.type === 'SEG_FAULT') {
+                    vx = nx * e.speed;
+                    vy = ny * e.speed;
+                    if (e.aiTimer >= 2.6 && dist > 3.5) {
+                        e.aiTimer = 0;
+                        const bx = targetX - nx * 2.1;
+                        const by = targetY - ny * 2.1;
+                        if (canMoveTo(bx, by, false)) {
+                            spawnParticles(e.x, e.y, e.color, 6, '!');
+                            e.x = bx;
+                            e.y = by;
+                            spawnParticles(e.x, e.y, e.color, 6, '!');
+                        }
+                    }
+                } else if (e.isBoss) {
+                    vx = nx * e.speed;
+                    vy = ny * e.speed;
+                    if (e.aiTimer >= 1.9) {
+                        e.aiTimer = 0;
+                        const baseAng = Math.atan2(ny, nx);
+                        [-0.28, 0, 0.28].forEach(offset => {
+                            state.projectiles.push({
+                                x: e.x, y: e.y,
+                                vx: Math.cos(baseAng + offset) * 10.5,
+                                vy: Math.sin(baseAng + offset) * 10.5,
+                                dmg: e.dmg, glyph: '*', color: '#ef4444',
+                                life: 2.8, fromPlayer: false
+                            });
+                        });
+                    }
+                }
+
+                if (e.type !== 'ASYNC_DAEMON') {
+                    const nextX = e.x + vx * dt;
+                    const nextY = e.y + vy * dt;
+                    if (canMoveTo(nextX, e.y, false)) e.x = nextX;
+                    if (canMoveTo(e.x, nextY, false)) e.y = nextY;
+                }
+
+                // Melee contact damage (against allied 'T' or player '@')
+                const hitRadius = e.isBoss ? 0.92 : 0.64;
+                if (targetAlly && dist < hitRadius) {
+                    if (e.aiTimer >= 0.75) {
+                        e.aiTimer = 0;
+                        targetAlly.hp -= e.dmg;
+                        addFloatingText(targetAlly.x, targetAlly.y - 0.4, `-${e.dmg}`, '#f87171');
+                        if (targetAlly.hp <= 0) {
+                            const aIdx = state.allies.indexOf(targetAlly);
+                            if (aIdx !== -1) state.allies.splice(aIdx, 1);
+                            spawnParticles(targetAlly.x, targetAlly.y, '#34d399', 8, 'x');
+                        }
+                    }
+                } else if (!targetAlly && !p.isDashing && dist < hitRadius && p.invulnTimer <= 0) {
+                    hurtPlayer(e.dmg, `Hit by [${e.glyph}] ${e.name}!`);
+                }
+            }
+        }
+
+        function updateAllies(dt) {
+            const p = state.player;
+            for (let i = state.allies.length - 1; i >= 0; i--) {
+                const ally = state.allies[i];
+                if (ally.attackCd > 0) ally.attackCd = Math.max(0, ally.attackCd - dt);
+
+                // Find nearest enemy
+                let nearest = null;
+                let nearestDist = Infinity;
+                for (const e of state.enemies) {
+                    const d = Math.hypot(e.x - ally.x, e.y - ally.y);
+                    if (d < nearestDist) {
+                        nearestDist = d;
+                        nearest = e;
+                    }
+                }
+
+                if (nearest && nearestDist < 22) {
+                    const nx = (nearest.x - ally.x) / (nearestDist || 1);
+                    const ny = (nearest.y - ally.y) / (nearestDist || 1);
+                    if (nearestDist > 0.75) {
+                        const nextX = ally.x + nx * ally.speed * dt;
+                        const nextY = ally.y + ny * ally.speed * dt;
+                        if (canMoveTo(nextX, ally.y, false)) ally.x = nextX;
+                        if (canMoveTo(ally.x, nextY, false)) ally.y = nextY;
+                    }
+                    if (nearestDist <= 0.95 && ally.attackCd <= 0) {
+                        ally.attackCd = 0.65;
+                        damageEnemy(nearest, ally.dmg, '#34d399');
+                    }
+                } else {
+                    // Follow close to '@' when no enemies are nearby
+                    const pd = Math.hypot(p.x - ally.x, p.y - ally.y);
+                    if (pd > 2.2) {
+                        const nx = (p.x - ally.x) / pd;
+                        const ny = (p.y - ally.y) / pd;
+                        const nextX = ally.x + nx * ally.speed * dt;
+                        const nextY = ally.y + ny * ally.speed * dt;
+                        if (canMoveTo(nextX, ally.y, false)) ally.x = nextX;
+                        if (canMoveTo(ally.x, nextY, false)) ally.y = nextY;
+                    }
+                }
+            }
+        }
+
+        function damageEnemy(enemy, amount, color) {
+            if (!enemy || enemy.hp <= 0) return;
+            enemy.hp -= amount;
+            enemy.hitFlash = 0.14;
+            const displayAmt = Number.isInteger(amount) ? amount : amount.toFixed(1);
+            addFloatingText(enemy.x, enemy.y - 0.35, `-${displayAmt}`, color || '#f87171');
+            spawnParticles(enemy.x, enemy.y, enemy.color, 5, '*');
+
+            if (enemy.isBoss) updateBossHUD();
+
+            if (enemy.hp <= 0) {
+                const idx = state.enemies.indexOf(enemy);
+                if (idx !== -1) state.enemies.splice(idx, 1);
+                state.kills++;
+
+                state.goldItems.push({
+                    x: enemy.x,
+                    y: enemy.y,
+                    amount: enemy.gold,
+                    bob: 0
+                });
+
+                if (enemy.type === 'RECURSION_ERR') {
+                    spawnEnemy('STACK_FRAME', enemy.x - 0.4, enemy.y, state.floor);
+                    spawnEnemy('STACK_FRAME', enemy.x + 0.4, enemy.y, state.floor);
+                    setLog('[!] RecursionError spawned 2 StackFrames (r)!');
+                }
+
+                if (enemy.isBoss) {
+                    updateBossHUD();
+                    triggerShake(0.35, 11);
+                    setLog(`[!] ${enemy.name} TERMINATED! Exit [>] is now UNLOCKED!`);
+                }
+            }
+        }
+
+        function hurtPlayer(dmg, reason) {
+            const p = state.player;
+            if (p.isDashing || p.invulnTimer > 0) return;
+
+            p.hp = Math.max(0, p.hp - dmg);
+            p.invulnTimer = 0.65;
+            triggerShake(0.22, 8);
+            addFloatingText(p.x, p.y - 0.5, `-${dmg} HP`, '#fb7185');
+            spawnParticles(p.x, p.y, '#fb7185', 10, '!');
+            setLog(reason);
+
+            if (p.hp <= 0) {
+                state.mode = 'GAMEOVER';
+                document.getElementById('go-floor').textContent = state.floor;
+                document.getElementById('go-best').textContent = bestStageBeaten;
+                const w = WEAPON_CATALOG[p.weaponId];
+                const s = SECONDARY_CATALOG[p.secId];
+                document.getElementById('go-weapon').textContent = `${w.glyph} + ${s.glyph}`;
+                document.getElementById('go-kills').textContent = state.kills;
+                document.getElementById('go-gold').textContent = state.totalGoldEarned;
+                document.getElementById('gameover-modal').classList.remove('hidden');
+            }
+        }
+
+        // ==========================================
+        // 10. UPGRADE SHOP (STAGE-SCALING COSTS & CAPS)
+        // ==========================================
+        function openUpgradeShop(isTimeMachineWarp = false) {
+            state.mode = 'SHOP';
+            const modal = document.getElementById('shop-modal');
+            const title = document.getElementById('shop-title');
+            const sub = document.getElementById('shop-subtitle');
+            const nextBtn = document.getElementById('btn-next-floor');
+
+            if (isTimeMachineWarp) {
+                title.textContent = `[<<] TIME MACHINE // FLOOR ${state.floor} PREP`;
+                sub.textContent = `Warped to Floor ${state.floor} with starting funds. Prepare your build!`;
+                nextBtn.textContent = `[>>] ENTER FLOOR ${state.floor}`;
+            } else {
+                title.textContent = `[>] FLOOR ${state.floor} CLEARED // UPGRADE TERMINAL`;
+                sub.textContent = 'Costs scale steeply each stage. Overclock boosts ALL damage.';
+                nextBtn.textContent = `[>>] DESCEND TO FLOOR ${state.floor + 1}`;
+            }
+
+            renderShopItems(isTimeMachineWarp);
+            modal.classList.remove('hidden');
+        }
+
+        function renderShopItems(isTimeMachineWarp = false) {
+            const p = state.player;
+            const w = WEAPON_CATALOG[p.weaponId];
+            document.getElementById('shop-gold').textContent = p.gold;
+
+            // Steeply scaling stage cost multiplier
+            const stageMult = Math.pow(1.42, state.floor - 1);
+            const scaleCost = (base) => Math.max(base, Math.round(base * stageMult));
+
+            const cdStageLeft = Math.max(0, 2 - p.cdUpgradesThisFloor);
+            const cdRunLeft = Math.max(0, 5 - p.cdUpgradesTotal);
+            const dmgCapLeft = Math.max(0, 3 - p.dmgUpgradesThisFloor);
+            const hpCapLeft = Math.max(0, 5 - p.hpUpgradesThisFloor);
+            const dashCapLeft = Math.max(0, 5 - p.dashUpgradesTotal);
+            const magnetCapLeft = Math.max(0, 10 - p.magnetUpgradesTotal);
+            const overrideCost = Math.max(2, Math.round((2 + p.overrideLevel * 2) * Math.pow(1.15, state.floor - 1)));
+
+            const upgrades = [
+                {
+                    id: 'max_hp',
+                    icon: '[+HP]',
+                    title: 'Titanium Frame',
+                    desc: `+3 Max HP & heal 3 (${hpCapLeft}/5 left this floor)`,
+                    cost: scaleCost(7),
+                    available: hpCapLeft > 0,
+                    apply: () => {
+                        p.maxHp += 3;
+                        p.hp = Math.min(p.maxHp, p.hp + 3);
+                        p.hpUpgradesThisFloor++;
+                    }
+                },
+                {
+                    id: 'heal',
+                    icon: '[+++]',
+                    title: 'Hull Repair',
+                    desc: 'Restore +10 HP',
+                    cost: scaleCost(5),
+                    available: p.hp < p.maxHp,
+                    apply: () => {
+                        p.hp = Math.min(p.maxHp, p.hp + 10);
+                    }
+                },
+                {
+                    id: 'weapon_dmg',
+                    icon: '[▲!]',
+                    title: 'Overclock Output',
+                    desc: `+5% Perm ALL DMG (${dmgCapLeft}/3 left this floor)`,
+                    cost: scaleCost(8),
+                    available: dmgCapLeft > 0,
+                    apply: () => {
+                        p.baseDmgMult = +(p.baseDmgMult * 1.05).toFixed(4);
+                        p.dmgUpgradesThisFloor++;
+                    }
+                },
+                {
+                    id: 'override_machine',
+                    icon: '[OVR]',
+                    title: `Overriding Machine (Lv.${p.overrideLevel})`,
+                    desc: '+5% ALL DMG for next stage only (No cap; resets after floor)',
+                    cost: overrideCost,
+                    available: true,
+                    apply: () => {
+                        p.overrideLevel++;
+                    }
+                },
+                {
+                    id: 'weapon_cd',
+                    icon: '[⚡CD]',
+                    title: `${w.name} Cooldown`,
+                    desc: `-5% CD (${cdStageLeft}/2 floor, ${cdRunLeft}/5 run)`,
+                    cost: scaleCost(9),
+                    available: cdStageLeft > 0 && cdRunLeft > 0,
+                    apply: () => {
+                        p.weaponCd = Math.max(0.01, +(p.weaponCd * 0.95).toFixed(3));
+                        p.cdUpgradesThisFloor++;
+                        p.cdUpgradesTotal++;
+                    }
+                },
+                {
+                    id: 'dash_cd',
+                    icon: '[>>⚡]',
+                    title: 'Thruster Capacitor',
+                    desc: `-0.1s Dash CD (${dashCapLeft}/5 left this run)`,
+                    cost: scaleCost(8),
+                    available: dashCapLeft > 0,
+                    apply: () => {
+                        p.dashCooldown = Math.max(0.5, +(p.dashCooldown - 0.1).toFixed(2));
+                        p.dashUpgradesTotal++;
+                    }
+                },
+                {
+                    id: 'magnet',
+                    icon: '[$@]',
+                    title: 'Symbol Magnet',
+                    desc: `+0.25 "$" pickup radius (${magnetCapLeft}/10 left this run)`,
+                    cost: scaleCost(6),
+                    available: magnetCapLeft > 0,
+                    apply: () => {
+                        p.magnetRadius = +(p.magnetRadius + 0.25).toFixed(2);
+                        p.magnetUpgradesTotal++;
+                    }
+                }
+            ];
+
+            const container = document.getElementById('shop-items');
+            container.innerHTML = '';
+
+            upgrades.forEach(u => {
+                const canBuy = u.available && p.gold >= u.cost;
+                const btn = document.createElement('button');
+                btn.className = 'btn-glyph p-3 rounded-lg text-left flex flex-col justify-between';
+                btn.disabled = !canBuy;
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between w-full mb-1">
+                        <span class="font-bold text-cyan-300 text-xs sm:text-sm">${u.icon} ${u.title}</span>
+                        <span class="text-amber-400 font-extrabold text-xs">$${u.cost}</span>
+                    </div>
+                    <div class="text-[11px] text-slate-400">${u.available ? u.desc : 'MAX / CAP REACHED'}</div>
+                `;
+                btn.onclick = () => {
+                    if (p.gold >= u.cost && u.available) {
+                        p.gold -= u.cost;
+                        u.apply();
+                        updateHUD();
+                        renderShopItems(isTimeMachineWarp);
+                    }
+                };
+                container.appendChild(btn);
+            });
+
+            document.getElementById('btn-next-floor').onclick = () => {
+                document.getElementById('shop-modal').classList.add('hidden');
+                state.mode = 'PLAYING';
+                if (isTimeMachineWarp) {
+                    generateFloor(state.floor);
+                } else {
+                    generateFloor(state.floor + 1);
+                }
+            };
+        }
+
+        // ==========================================
+        // 11. CANVAS RENDERER (CAMERA VIEWPORT)
+        // ==========================================
+        function getTileSize() {
+            const rect = canvas.getBoundingClientRect();
+            return Math.max(18, Math.min(30, Math.floor(Math.min(rect.width / 32, rect.height / 20))));
+        }
+
+        function render() {
+            const rect = canvas.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            if (canvas.width !== Math.floor(rect.width * dpr) || canvas.height !== Math.floor(rect.height * dpr)) {
+                canvas.width = Math.floor(rect.width * dpr);
+                canvas.height = Math.floor(rect.height * dpr);
+            }
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+
+            const w = rect.width;
+            const h = rect.height;
+            ctx.fillStyle = '#080b10';
+            ctx.fillRect(0, 0, w, h);
+
+            const p = state.player;
+            if (!p || state.map.length === 0) {
+                ctx.restore();
+                return;
+            }
+
+            const tileSize = getTileSize();
+            let shakeX = 0, shakeY = 0;
+            if (state.shakeTime > 0) {
+                shakeX = (Math.random() - 0.5) * state.shakeMag;
+                shakeY = (Math.random() - 0.5) * state.shakeMag;
+            }
+
+            const offsetX = w / 2 - state.camera.x * tileSize + shakeX;
+            const offsetY = h / 2 - state.camera.y * tileSize + shakeY;
+
+            const startCol = Math.max(0, Math.floor(state.camera.x - w / (2 * tileSize)) - 2);
+            const endCol = Math.min(COLS - 1, Math.ceil(state.camera.x + w / (2 * tileSize)) + 2);
+            const startRow = Math.max(0, Math.floor(state.camera.y - h / (2 * tileSize)) - 2);
+            const endRow = Math.min(ROWS - 1, Math.ceil(state.camera.y + h / (2 * tileSize)) + 2);
+
+            ctx.font = `700 ${Math.floor(tileSize * 0.78)}px "JetBrains Mono", monospace`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // 1. Render Dungeon Map Symbols
+            for (let r = startRow; r <= endRow; r++) {
+                for (let c = startCol; c <= endCol; c++) {
+                    const ch = state.map[r][c];
+                    const sx = offsetX + (c + 0.5) * tileSize;
+                    const sy = offsetY + (r + 0.5) * tileSize;
+
+                    if (ch === '#') {
+                        ctx.fillStyle = '#0f172a';
+                        ctx.fillRect(offsetX + c * tileSize, offsetY + r * tileSize, tileSize, tileSize);
+                        ctx.fillStyle = '#334155';
+                        ctx.fillText('#', sx, sy);
+                    } else if (ch === '.') {
+                        ctx.fillStyle = '#1e293b';
+                        ctx.fillText('·', sx, sy);
+                    } else if (ch === '^') {
+                        ctx.fillStyle = '#f43f5e';
+                        ctx.fillText('^', sx, sy);
+                    } else if (ch === '>') {
+                        const locked = !!getActiveBoss();
+                        ctx.fillStyle = locked ? 'rgba(239, 68, 68, 0.22)' : 'rgba(16, 185, 129, 0.22)';
+                        ctx.fillRect(offsetX + c * tileSize, offsetY + r * tileSize, tileSize, tileSize);
+                        ctx.fillStyle = locked ? '#ef4444' : '#34d399';
+                        ctx.fillText(locked ? 'X' : '>', sx, sy);
+                    }
+                }
+            }
+
+            // 2. Render '$' Currency & '+' Health
+            state.goldItems.forEach(g => {
+                const sx = offsetX + g.x * tileSize;
+                const sy = offsetY + (g.y + Math.sin(g.bob) * 0.08) * tileSize;
+                ctx.fillStyle = '#fbbf24';
+                ctx.fillText('$', sx, sy);
+            });
+
+            state.healthItems.forEach(hi => {
+                const sx = offsetX + hi.x * tileSize;
+                const sy = offsetY + hi.y * tileSize;
+                ctx.fillStyle = '#34d399';
+                ctx.fillText('+', sx, sy);
+            });
+
+            // 3. Render Timebombs & Countdown Rings
+            state.bombs.forEach(b => {
+                const sx = offsetX + b.x * tileSize;
+                const sy = offsetY + b.y * tileSize;
+                ctx.strokeStyle = 'rgba(251, 146, 60, 0.45)';
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.arc(sx, sy, b.radius * tileSize, 0, Math.PI * 2);
+                ctx.stroke();
+
+                ctx.fillStyle = '#fb923c';
+                ctx.fillText('(*)', sx, sy);
+                ctx.font = `700 ${Math.floor(tileSize * 0.48)}px "JetBrains Mono", monospace`;
+                ctx.fillText(`${b.timer.toFixed(1)}s`, sx, sy - tileSize * 0.65);
+                ctx.font = `700 ${Math.floor(tileSize * 0.78)}px "JetBrains Mono", monospace`;
+            });
+
+            // 4. Render Dash Trails & Weapon Slashes/Rings
+            state.dashTrails.forEach(t => {
+                ctx.fillStyle = `rgba(56, 189, 248, ${(t.timer / t.maxTimer) * 0.6})`;
+                ctx.fillText('~', offsetX + t.x * tileSize, offsetY + t.y * tileSize);
+            });
+
+            state.slashes.forEach(s => {
+                const sx = offsetX + s.x * tileSize;
+                const sy = offsetY + s.y * tileSize;
+                const alpha = s.timer / s.maxTimer;
+                ctx.strokeStyle = s.color || '#22d3ee';
+                ctx.globalAlpha = alpha;
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                if (s.isRing) {
+                    ctx.arc(sx, sy, s.radius * tileSize * (1.05 - alpha * 0.25), 0, Math.PI * 2);
+                } else {
+                    const baseAng = Math.atan2(s.fy, s.fx);
+                    ctx.arc(sx, sy, s.radius * tileSize * 0.75, baseAng - 1.1, baseAng + 1.1);
+                }
+                ctx.stroke();
+                ctx.globalAlpha = 1;
+            });
+
+            // 5. Render Hyperlazer Beams
+            state.beams.forEach(b => {
+                const alpha = b.timer / b.maxTimer;
+                ctx.save();
+                ctx.strokeStyle = `rgba(244, 114, 182, ${alpha * 0.45})`;
+                ctx.lineWidth = tileSize * 1.6;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(offsetX + b.x1 * tileSize, offsetY + b.y1 * tileSize);
+                ctx.lineTo(offsetX + b.x2 * tileSize, offsetY + b.y2 * tileSize);
+                ctx.stroke();
+
+                ctx.strokeStyle = `rgba(255, 255, 255, ${alpha})`;
+                ctx.lineWidth = tileSize * 0.35;
+                ctx.beginPath();
+                ctx.moveTo(offsetX + b.x1 * tileSize, offsetY + b.y1 * tileSize);
+                ctx.lineTo(offsetX + b.x2 * tileSize, offsetY + b.y2 * tileSize);
+                ctx.stroke();
+                ctx.restore();
+            });
+
+            // 6. Render Enemies
+            state.enemies.forEach(e => {
+                const sx = offsetX + e.x * tileSize;
+                const sy = offsetY + e.y * tileSize;
+
+                if (e.type === 'GC_COLLECTOR') {
+                    ctx.strokeStyle = 'rgba(192, 132, 252, 0.16)';
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 9.5 * tileSize, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+
+                ctx.fillStyle = e.hitFlash > 0 ? '#ffffff' : e.color;
+                if (e.isBoss) {
+                    ctx.font = `800 ${Math.floor(tileSize * 1.15)}px "JetBrains Mono", monospace`;
+                }
+                ctx.fillText(e.glyph, sx, sy);
+                ctx.font = `700 ${Math.floor(tileSize * 0.78)}px "JetBrains Mono", monospace`;
+
+                // Mini HP bar above wounded non-boss enemies
+                if (!e.isBoss && e.hp < e.maxHp) {
+                    const barW = tileSize * 0.9;
+                    const barH = 3;
+                    ctx.fillStyle = '#0f172a';
+                    ctx.fillRect(sx - barW / 2, sy - tileSize * 0.55, barW, barH);
+                    ctx.fillStyle = e.color;
+                    ctx.fillRect(sx - barW / 2, sy - tileSize * 0.55, barW * Math.max(0, e.hp / e.maxHp), barH);
+                }
+
+                // Burn indicator if ignited by Backspace
+                if (e.burnTimer > 0) {
+                    ctx.fillStyle = '#f97316';
+                    ctx.font = `700 ${Math.floor(tileSize * 0.45)}px "JetBrains Mono", monospace`;
+                    ctx.fillText('~', sx + tileSize * 0.38, sy - tileSize * 0.35);
+                    ctx.font = `700 ${Math.floor(tileSize * 0.78)}px "JetBrains Mono", monospace`;
+                }
+            });
+
+            // 6.5 Render Allied Summons (Necro 'T')
+            state.allies.forEach(ally => {
+                const sx = offsetX + ally.x * tileSize;
+                const sy = offsetY + ally.y * tileSize;
+                ctx.fillStyle = ally.color;
+                ctx.font = `800 ${Math.floor(tileSize * 0.88)}px "JetBrains Mono", monospace`;
+                ctx.fillText(ally.glyph, sx, sy);
+
+                const barW = tileSize * 0.9;
+                const barH = 3;
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(sx - barW / 2, sy - tileSize * 0.55, barW, barH);
+                ctx.fillStyle = '#34d399';
+                ctx.fillRect(sx - barW / 2, sy - tileSize * 0.55, barW * Math.max(0, ally.hp / ally.maxHp), barH);
+                ctx.font = `700 ${Math.floor(tileSize * 0.78)}px "JetBrains Mono", monospace`;
+            });
+
+            // 7. Render Projectiles
+            state.projectiles.forEach(proj => {
+                ctx.fillStyle = proj.color;
+                if (proj.pierceAll) {
+                    ctx.font = `800 ${Math.floor(tileSize * 1.1)}px "JetBrains Mono", monospace`;
+                }
+                ctx.fillText(proj.glyph, offsetX + proj.x * tileSize, offsetY + proj.y * tileSize);
+                ctx.font = `700 ${Math.floor(tileSize * 0.78)}px "JetBrains Mono", monospace`;
+            });
+
+            // 8. Render Player '@' & Aim Reticle
+            const px = offsetX + p.x * tileSize;
+            const py = offsetY + p.y * tileSize;
+
+            // Subtle aim indicator
+            ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
+            ctx.fillText('·', px + p.facingX * tileSize * 0.85, py + p.facingY * tileSize * 0.85);
+
+            if (p.isDashing) {
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(px, py, tileSize * 0.65, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            ctx.fillStyle = p.isDashing ? '#7dd3fc' : (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 20) % 2 === 0 ? '#94a3b8' : '#22d3ee');
+            ctx.font = `800 ${Math.floor(tileSize * 0.9)}px "JetBrains Mono", monospace`;
+            ctx.fillText('@', px, py);
+
+            // 9. Render Particles & Floating Combat Text
+            ctx.font = `700 ${Math.floor(tileSize * 0.55)}px "JetBrains Mono", monospace`;
+            state.particles.forEach(pt => {
+                ctx.globalAlpha = Math.max(0, pt.timer / pt.maxTimer);
+                ctx.fillStyle = pt.color;
+                ctx.fillText(pt.glyph, offsetX + pt.x * tileSize, offsetY + pt.y * tileSize);
+            });
+            ctx.globalAlpha = 1;
+
+            ctx.font = `800 ${Math.floor(tileSize * 0.52)}px "JetBrains Mono", monospace`;
+            state.floatingTexts.forEach(ft => {
+                ctx.globalAlpha = Math.max(0, ft.timer / ft.maxTimer);
+                ctx.fillStyle = ft.color;
+                ctx.fillText(ft.text, offsetX + ft.x * tileSize, offsetY + ft.y * tileSize);
+            });
+            ctx.globalAlpha = 1;
+
+            ctx.restore();
+        }
+
+        // ==========================================
+        // 12. HUD, HELPERS & LIFECYCLE
+        // ==========================================
+        function updateHUD() {
+            const p = state.player;
+            if (!p) return;
+
+            document.getElementById('hud-floor').textContent = state.floor;
+            document.getElementById('hud-hp').textContent = `${Math.ceil(p.hp)}/${p.maxHp}`;
+            document.getElementById('hud-gold').textContent = p.gold;
+            document.getElementById('hud-dmg').textContent = `${Math.round(getPlayerDmgMult(p) * 100)}%`;
+
+            const dashEl = document.getElementById('hud-dash');
+            if (p.dashCharges > 0) {
+                dashEl.textContent = '[1/1]';
+                dashEl.className = 'font-bold text-sky-300';
+            } else {
+                const rem = Math.max(0, p.dashCooldown - p.dashRechargeTimer).toFixed(1);
+                dashEl.textContent = `${rem}s`;
+                dashEl.className = 'font-bold text-slate-400';
+            }
+
+            const w = WEAPON_CATALOG[p.weaponId];
+            document.getElementById('hud-weapon-glyph').textContent = `${w.glyph}:`;
+            const wEl = document.getElementById('hud-weapon');
+            if (p.weaponId === 'greedygun') {
+                wEl.textContent = `${p.weaponAmmo}/${p.weaponMaxAmmo}`;
+                wEl.className = p.weaponAmmo > 0 ? 'font-bold text-amber-300' : 'font-bold text-rose-400';
+            } else if (p.weaponTimer <= 0) {
+                wEl.textContent = 'READY';
+                wEl.className = 'font-bold text-emerald-400';
+            } else {
+                wEl.textContent = `${p.weaponTimer.toFixed(1)}s`;
+                wEl.className = 'font-bold text-amber-400';
+            }
+
+            const sec = SECONDARY_CATALOG[p.secId];
+            document.getElementById('hud-sec-glyph').textContent = `${sec.glyph}:`;
+            const sEl = document.getElementById('hud-sec');
+            if (p.secId === 'pewpew') {
+                if (p.secReloading) {
+                    sEl.textContent = `RLD ${p.secReloadTimer.toFixed(1)}s`;
+                    sEl.className = 'font-bold text-rose-400';
+                } else {
+                    sEl.textContent = `${p.secAmmo}/${p.secMaxAmmo}`;
+                    sEl.className = 'font-bold text-sky-300';
+                }
+            } else {
+                if (p.secTimer <= 0) {
+                    sEl.textContent = 'READY';
+                    sEl.className = 'font-bold text-emerald-400';
+                } else {
+                    sEl.textContent = `${p.secTimer.toFixed(1)}s`;
+                    sEl.className = 'font-bold text-amber-400';
+                }
+            }
+        }
+
+        function setLog(msg) {
+            document.getElementById('status-log').innerHTML = `<span class="text-cyan-400 font-bold">&gt;</span> ${msg}`;
+        }
+
+        function isWallAt(wx, wy) {
+            const c = Math.floor(wx);
+            const r = Math.floor(wy);
+            if (r < 0 || r >= ROWS || c < 0 || c >= COLS) return true;
+            return state.map[r][c] === '#';
+        }
+
+        function canMoveTo(wx, wy, isDashing) {
+            const pad = 0.28;
+            return !isWallAt(wx - pad, wy - pad) &&
+                   !isWallAt(wx + pad, wy - pad) &&
+                   !isWallAt(wx - pad, wy + pad) &&
+                   !isWallAt(wx + pad, wy + pad);
+        }
+
+        function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
+            const l2 = (x2 - x1) ** 2 + (y2 - y1) ** 2;
+            if (l2 === 0) return Math.hypot(px - x1, py - y1);
+            let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
+            t = Math.max(0, Math.min(1, t));
+            return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
+        }
+
+        function spawnParticles(x, y, color, count, glyph) {
+            for (let i = 0; i < count; i++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = 1.5 + Math.random() * 4.5;
+                state.particles.push({
+                    x, y,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    color,
+                    glyph,
+                    timer: 0.35 + Math.random() * 0.2,
+                    maxTimer: 0.55
+                });
+            }
+        }
+
+        function addFloatingText(x, y, text, color) {
+            state.floatingTexts.push({ x, y, text, color, timer: 0.75, maxTimer: 0.75 });
+        }
+
+        function triggerShake(time, mag) {
+            state.shakeTime = Math.max(state.shakeTime, time);
+            state.shakeMag = Math.max(state.shakeMag, mag);
+        }
+
+        function randInt(min, max) {
+            return Math.floor(Math.random() * (max - min + 1)) + min;
+        }
+
+        function startNewRun(useTimeMachine = false) {
+            state.kills = 0;
+            state.totalGoldEarned = 0;
+            state.player = createInitialPlayer();
+            document.getElementById('start-overlay').classList.add('hidden');
+            document.getElementById('gameover-modal').classList.add('hidden');
+
+            if (useTimeMachine && bestStageBeaten > 1) {
+                state.floor = bestStageBeaten;
+                const startGold = Math.floor(Math.pow(bestStageBeaten + 10, 1.5));
+                state.player.gold = startGold;
+                state.totalGoldEarned = startGold;
+                updateHUD();
+                openUpgradeShop(true);
+            } else {
+                state.mode = 'PLAYING';
+                generateFloor(1);
+            }
+        }
+
+        function returnToLoadout() {
+            state.mode = 'START';
+            document.getElementById('gameover-modal').classList.add('hidden');
+            document.getElementById('shop-modal').classList.add('hidden');
+            document.getElementById('intel-modal').classList.add('hidden');
+            document.getElementById('boss-hud').classList.add('hidden');
+            renderWeaponSelection();
+            document.getElementById('start-overlay').classList.remove('hidden');
+        }
+
+        // Bind UI Buttons
+        document.getElementById('btn-start-game').onclick = () => startNewRun(false);
+        document.getElementById('btn-time-machine').onclick = () => startNewRun(true);
+        document.getElementById('btn-restart').onclick = () => returnToLoadout();
+        document.getElementById('btn-intel').onclick = () => toggleIntelModal();
+        document.getElementById('btn-close-intel').onclick = () => toggleIntelModal(false);
+        document.getElementById('banner-close').onclick = () => document.getElementById('floor-banner').classList.add('hidden');
+
+        document.getElementById('btn-dash').onclick = () => { if (state.mode === 'PLAYING') triggerDash(); };
+        document.getElementById('btn-fire').onclick = () => { if (state.mode === 'PLAYING') usePrimaryWeapon(); };
+        document.getElementById('btn-sec').onclick = () => { if (state.mode === 'PLAYING') useSecondaryWeapon(); };
+
+        // Mobile D-Pad touch bindings
+        const bindHold = (id, keyName) => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', (e) => { e.preventDefault(); state.keys[keyName] = true; });
+            el.addEventListener('touchend', (e) => { e.preventDefault(); state.keys[keyName] = false; });
+            el.addEventListener('mousedown', () => { state.keys[keyName] = true; });
+            el.addEventListener('mouseup', () => { state.keys[keyName] = false; });
+        };
+        bindHold('btn-m-up', 'w');
+        bindHold('btn-m-down', 's');
+        bindHold('btn-m-left', 'a');
+        bindHold('btn-m-right', 'd');
+
+        // Main Animation Loop
+        let lastTime = 0;
+        function gameLoop(timestamp) {
+            const dt = Math.min(0.05, (timestamp - lastTime) / 1000 || 0.016);
+            lastTime = timestamp;
+            update(dt);
+            render();
+            requestAnimationFrame(gameLoop);
+        }
+
+        window.onload = () => {
+            renderWeaponSelection();
+            requestAnimationFrame(gameLoop);
+        };
+    })();
+    </script>
+</body>
+</html>
